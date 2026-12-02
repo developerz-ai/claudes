@@ -482,11 +482,14 @@ function assertDisabledGaps(source: string, features = UNSUPPORTED_FEATURES): vo
     .filter((row) => /^Disabled\b/.test(row.status))
     .map((row) => {
       const feature = row.what === "Advisor tool" ? "advisor" : row.what;
-      const status = row.status.match(/^Disabled \(`([^`]+)` in the generated settings\): .+$/);
+      const status = row.status.match(
+        /^Disabled below router v(\d+\.\d+\.\d+) \(`([^`]+)` in the generated settings\): .+$/,
+      );
       if (status === null) {
         throw new Error(`README disabled gap has malformed mechanism: ${row.what}`);
       }
-      const mechanism = status[1] ?? "";
+      const servedFrom = status[1] ?? "";
+      const mechanism = status[2] ?? "";
       const env = mechanism.match(/^([A-Z_][A-Z0-9_]*)=([^=]+)$/);
       if (mechanism !== "permissions.deny" && env === null) {
         throw new Error(`README disabled gap has unknown mechanism: ${row.what}`);
@@ -496,7 +499,7 @@ function assertDisabledGaps(source: string, features = UNSUPPORTED_FEATURES): vo
         mechanism === "permissions.deny"
           ? { kind: "deny", rule: feature }
           : { kind: "env", name: env?.[1], value: env?.[2] };
-      return JSON.stringify({ feature, removedBy });
+      return JSON.stringify({ feature, removedBy, servedFrom });
     })
     .sort();
   const expected = features
@@ -504,6 +507,7 @@ function assertDisabledGaps(source: string, features = UNSUPPORTED_FEATURES): vo
       JSON.stringify({
         feature: feature.feature,
         removedBy: feature.removedBy,
+        servedFrom: feature.servedFrom,
       }),
     )
     .sort();
@@ -532,7 +536,13 @@ describe("README disabled-feature guard", () => {
     assertDisabledGaps(readmeSource);
   });
 
-  const disabledRows = readmeSource.split("\n").filter((line) => line.includes("| Disabled ("));
+  const disabledRows = readmeSource
+    .split("\n")
+    .filter((line) => line.includes("| Disabled below router v"));
+  test("the mutation checks below run against every Disabled row", () => {
+    // An empty selection would silently register no mutation test at all.
+    expect(disabledRows).toHaveLength(UNSUPPORTED_FEATURES.length);
+  });
   for (const row of disabledRows) {
     for (const [label, replacement] of Object.entries({
       removed: "",
@@ -541,6 +551,7 @@ describe("README disabled-feature guard", () => {
       "changed feature": row.replace(/^\| [^|]+ \|/, "| Renamed feature |"),
       "changed mechanism": row.replace(/`[^`]+`/, "`WRONG_SWITCH=1`"),
       "no longer Disabled": row.replace("Disabled", "Informational"),
+      "changed router version": row.replace(/v\d+\.\d+\.\d+/, "v9.9.9"),
     })) {
       test(`rejects ${label}: ${row.split("|")[1]?.trim()}`, () => {
         const source =
@@ -558,6 +569,7 @@ describe("README disabled-feature guard", () => {
       reason: "fixture",
       removedBy: { kind: "deny", rule: "New feature" },
       issue: "developerz-ai/multi-ai-router#999",
+      servedFrom: "9.9.9",
     };
     expect(() => assertDisabledGaps(readmeSource, [...UNSUPPORTED_FEATURES, extra])).toThrow();
     expect(() => assertDisabledGaps(readmeSource, UNSUPPORTED_FEATURES.slice(1))).toThrow();

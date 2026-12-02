@@ -239,6 +239,8 @@ export function buildSettings(
     readonly model: SessionModel;
     /** Skip every permission prompt, as `claude --dangerously-skip-permissions` does. */
     readonly bypassPermissions?: boolean;
+    /** The router's version from the pre-launch check; it decides what stays turned off. */
+    readonly routerVersion?: string;
   },
 ): Settings {
   const loopbackHost = loopbackHostname(config.baseUrl);
@@ -248,7 +250,7 @@ export function buildSettings(
     ANTHROPIC_DEFAULT_OPUS_MODEL: tiers.opus,
     ANTHROPIC_DEFAULT_SONNET_MODEL: tiers.sonnet,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: tiers.haiku,
-    ...disabledEnv(),
+    ...disabledEnv(launch?.routerVersion),
     ANTHROPIC_AUTH_TOKEN: "",
     ANTHROPIC_API_KEY: "",
     // Empty string is falsy, so each pin reads as "switch off" to Claude Code.
@@ -293,7 +295,7 @@ export function buildSettings(
         }),
     apiKeyHelper: buildKeyHelper(self, profile),
     permissions: {
-      deny: denyRules(),
+      deny: denyRules(launch?.routerVersion),
       ...(launch?.bypassPermissions === true ? { defaultMode: "bypassPermissions" } : {}),
     },
     ...(launch?.bypassPermissions === true ? { skipDangerousModePermissionPrompt: true } : {}),
