@@ -95,6 +95,7 @@ function expectedEnvKeys(parentOnly: readonly string[]): string[] {
     "ANTHROPIC_DEFAULT_FABLE_MODEL",
     "ANTHROPIC_MODEL",
     "CLAUDES_GENERATED_WINDOWS",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
     ...Object.keys(disabledEnv()),
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_API_KEY",
@@ -400,5 +401,27 @@ describe("run: the session's permission mode", () => {
     const settings = await launched(["--restricted", "-p", "hello"]);
     expect(settings.permissions.defaultMode).toBeUndefined();
     expect(settings.skipDangerousModePermissionPrompt).toBeUndefined();
+  });
+});
+
+describe("run: auto-compaction", () => {
+  async function launched(env: Record<string, string>): Promise<Settings> {
+    expect(
+      await h.drive(["-p", "hello"], {
+        env: { HOME: h.home, PATH: h.binDir, ...env },
+        fetch: healthyFetch,
+        spawnScript: (child) => child.emit("exit", 0, null),
+      }),
+    ).toBe(0);
+    return JSON.parse(readFileSync(settingsPath(h), "utf8")) as Settings;
+  }
+
+  test("a session compacts at 70% of the context window by default", async () => {
+    expect((await launched({})).env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBe("70");
+  });
+
+  test("the developer's own percentage wins: the settings leave it to the shell", async () => {
+    const settings = await launched({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "85" });
+    expect(settings.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBeUndefined();
   });
 });

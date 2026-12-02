@@ -48,7 +48,9 @@ test("a previous config treats its served snapshot as pins until re-login", () =
 test("the catalog can route non-Claude models and falls back on listing failure", () => {
   const config = sampleConfig({ pins: {} });
   const live = resolveCatalog(config, [{ id: "provider/z" }, { id: "provider/a" }]);
-  expect(live.tiers).toEqual({ opus: "provider/a", sonnet: "provider/a", haiku: "provider/a" });
+  // Equal (unknown) sizes: the newest id by numeric-aware order, no longer the
+  // alphabetically first one.
+  expect(live.tiers).toEqual({ opus: "provider/z", sonnet: "provider/z", haiku: "provider/z" });
   const offline = resolveCatalog(config);
   expect(offline.picker).toEqual([]);
   expect(offline.tiers).toEqual(config.tiers);
@@ -64,4 +66,38 @@ test("a served family alias remains a tier candidate even when hidden from the p
   ]);
   expect(catalog.tiers.sonnet).toBe("claude-sonnet-4-6");
   expect(catalog.picker.map(({ model }) => model)).toEqual(["claude-opus-5-5", "provider/model"]);
+});
+
+test("a catalog with no Claude models fills the tiers with the served default", () => {
+  const catalog = resolveCatalog(sampleConfig({ pins: {} }), [
+    { id: "codex-auto-review", contextTokens: 272_000 },
+    { id: "glm-5.3" },
+    { id: "gpt-6.1-sol", contextTokens: 500_000 },
+    { id: "gpt-6.2-sol", contextTokens: 500_000 },
+  ]);
+  expect(catalog.tiers).toEqual({
+    opus: "gpt-6.2-sol",
+    sonnet: "gpt-6.2-sol",
+    haiku: "gpt-6.2-sol",
+  });
+});
+
+test("a pinned foreign model fills its own tier only; the rest follow the served default", () => {
+  // Before: a pin became the fallback, so pinning haiku to a small model
+  // pulled opus and sonnet down with it (seen live on the Tesote router).
+  const catalog = resolveCatalog(
+    sampleConfig({ pins: { haiku: "glm-5.3", fable: "gpt-6.1-sol" } }),
+    [
+      { id: "gpt-6.2-sol", contextTokens: 500_000 },
+      { id: "gpt-6.1-sol", contextTokens: 500_000 },
+      { id: "glm-5.3" },
+    ],
+  );
+  expect(catalog.tiers).toEqual({
+    opus: "gpt-6.2-sol",
+    sonnet: "gpt-6.2-sol",
+    haiku: "glm-5.3",
+    fable: "gpt-6.1-sol",
+  });
+  expect(catalog.picker.slice(0, 2).map((row) => row.model)).toEqual(["glm-5.3", "gpt-6.1-sol"]);
 });

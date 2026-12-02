@@ -1,9 +1,12 @@
 /**
  * Claude Code only applies its full capabilities to model ids it recognises
- * (see developerz-ai/multi-ai-router#211), so tier ids are always real
- * `claude-<family>-<major>[-<minor>][-<date>]` ids — never router aliases such
- * as "claude-opus", never `[1m]`-suffixed variants, and never decorated ids
- * like "claude-opus-5-fast".
+ * (see developerz-ai/multi-ai-router#211), so a tier resolved from the
+ * router's Claude models is always a real
+ * `claude-<family>-<major>[-<minor>][-<date>]` id — never a router alias such
+ * as "claude-opus", never a `[1m]`-suffixed variant, and never a decorated id
+ * like "claude-opus-5-fast". A router that serves other providers' models can
+ * fill a tier with one of those instead: a pin, or the served fallback when no
+ * Claude family is listed at all.
  */
 export type TierName = "opus" | "sonnet" | "haiku";
 
@@ -11,7 +14,7 @@ export type ModelFamily = TierName | "fable";
 
 export const TIER_FAMILIES: readonly TierName[] = ["opus", "sonnet", "haiku"];
 
-/** Used when the router lists no recognisable id for a family. */
+/** Used only when the router serves nothing a tier could name. */
 export const DEFAULT_TIERS: Readonly<Record<TierName, string>> = Object.freeze({
   opus: "claude-opus-5-5",
   sonnet: "claude-sonnet-5-5",
@@ -63,13 +66,45 @@ function isNewer(candidate: ParsedTierId, incumbent: ParsedTierId): boolean {
   return candidate.date > incumbent.date;
 }
 
+/** A served model, as far as choosing a default needs to know it. */
+export interface ServedModel {
+  readonly id: string;
+  readonly contextTokens?: number;
+}
+
 /**
- * Picks the newest advertised id per family, with `--opus/--sonnet/--haiku`
- * overrides winning unconditionally and DEFAULT_TIERS filling any gap.
+ * The served model a tier falls back to when the router lists no Claude
+ * family at all: the largest context window, then the newest version by a
+ * numeric-aware id order (`gpt-6.10` after `gpt-6.2`). A model of unknown size
+ * ranks below every known size. Pins override it; it only has to be a
+ * sensible, served, deterministic choice.
+ */
+export function pickDefaultModel(models: readonly ServedModel[]): string | undefined {
+  let best: ServedModel | undefined;
+  for (const model of models) {
+    if (best === undefined || compareDefault(model, best) < 0) best = model;
+  }
+  return best?.id;
+}
+
+function compareDefault(a: ServedModel, b: ServedModel): number {
+  return (
+    (b.contextTokens ?? -1) - (a.contextTokens ?? -1) ||
+    b.id.localeCompare(a.id, "en", { numeric: true })
+  );
+}
+
+/**
+ * Picks the newest advertised id per family, with `--opus/--sonnet/--haiku/--fable`
+ * overrides winning unconditionally. A family the router does not serve takes
+ * another served Claude family (opus, sonnet, haiku, then fable), then
+ * `fallback` — the served default for a router with no Claude models — and
+ * DEFAULT_TIERS only when nothing is served at all.
  */
 export function resolveTiers(
   modelIds: readonly string[],
   overrides: Partial<Record<ModelFamily, string>> = {},
+  fallback?: string,
 ): Record<TierName, string> & { fable?: string } {
   const newest = new Map<ModelFamily, ParsedTierId>();
   for (const id of modelIds) {
@@ -82,13 +117,16 @@ export function resolveTiers(
       newest.set(parsed.family, parsed);
     }
   }
+  const served =
+    [...TIER_FAMILIES, "fable" as const].map((family) => newest.get(family)?.id).find(Boolean) ??
+    fallback;
   const tiers = {} as Record<TierName, string>;
   for (const family of TIER_FAMILIES) {
     const override = overrides[family];
     tiers[family] =
       override !== undefined && override !== ""
         ? override
-        : (newest.get(family)?.id ?? DEFAULT_TIERS[family]);
+        : (newest.get(family)?.id ?? served ?? DEFAULT_TIERS[family]);
   }
   const fable = overrides.fable ?? newest.get("fable")?.id;
   return fable === undefined ? tiers : { ...tiers, fable };

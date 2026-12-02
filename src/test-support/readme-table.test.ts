@@ -117,7 +117,7 @@ describe("README refusals table", () => {
     expect(row).toBeDefined();
     expect(row?.exit).toBe(64);
     expect(row?.message).toBe(
-      'usage: claudes login [--profile <name>] [--url <router-url>] [--opus <model-id>] [--sonnet <model-id>] [--haiku <model-id>]\n\nThe router key is read from the "Router key: " prompt, or from the first line of\nstdin when it is piped; it is never accepted as a command-line argument.',
+      'usage: claudes login [--profile <name>] [--url <router-url>] [--opus <model-id>] [--sonnet <model-id>] [--haiku <model-id>] [--fable <model-id>]\n\nThe router key is read from the "Router key: " prompt, or from the first line of\nstdin when it is piped; it is never accepted as a command-line argument.',
     );
   });
 });

@@ -10,8 +10,22 @@ import {
 } from "../config/schema";
 import { readConfig, writeConfig } from "../config/store";
 import { isTruthyToggle } from "../launch/provider-switches";
-import { errorName, type FetchLike, health, isRouterError, models, scrub } from "../router/client";
-import { parseTierId, resolveTiers, TIER_FAMILIES, type TierName } from "../tiers";
+import {
+  errorName,
+  type FetchLike,
+  health,
+  isRouterError,
+  type ModelEntry,
+  models,
+  scrub,
+} from "../router/client";
+import {
+  type ModelFamily,
+  parseTierId,
+  pickDefaultModel,
+  resolveTiers,
+  TIER_FAMILIES,
+} from "../tiers";
 import { parseLoginArgs, USAGE } from "./login-args";
 import {
   InputTooLongError,
@@ -147,9 +161,9 @@ export async function login(argv: readonly string[], deps: LoginDeps): Promise<L
     return failure(1, `claudes login: health check failed: ${describeRouterError(err, url)}`);
   }
 
-  let modelIds: string[];
+  let served: ModelEntry[];
   try {
-    modelIds = (await models(url, key, deps.fetch)).map(({ id }) => id);
+    served = await models(url, key, deps.fetch);
   } catch (err) {
     if (isRouterError(err) && (err.status === 401 || err.status === 403)) {
       return failure(1, `claudes login: router rejected the key (HTTP ${err.status})`);
@@ -157,15 +171,17 @@ export async function login(argv: readonly string[], deps: LoginDeps): Promise<L
     return failure(1, `claudes login: could not list models: ${describeRouterError(err, url)}`);
   }
 
-  if (modelIds.length === 0) return failure(1, "claudes login: the router listed no usable models");
+  if (served.length === 0) return failure(1, "claudes login: the router listed no usable models");
+  const modelIds = served.map(({ id }) => id);
 
   const pins = { ...prior?.pins };
   for (const [name, value] of Object.entries(parsed.args.overrides)) {
-    const tier = name as TierName;
+    const tier = name as ModelFamily;
     if (value === "auto") delete pins[tier];
     else pins[tier] = value;
   }
-  const tiers = resolveTiers(modelIds, pins);
+  const fallback = pickDefaultModel(served);
+  const tiers = resolveTiers(modelIds, pins, fallback);
   const config: Config = {
     ...prior,
     version: 1,
@@ -204,7 +220,14 @@ export async function login(argv: readonly string[], deps: LoginDeps): Promise<L
   }
   for (const family of TIER_FAMILIES) {
     if (pins[family] === undefined && !modelIds.some((id) => parseTierId(id)?.family === family)) {
-      report(`the router lists no ${family} tier; the stored snapshot uses a default`);
+      report(
+        `the router lists no ${family} tier; using ${tiers[family]} — pin another with --${family} <model-id>`,
+      );
+    }
+  }
+  for (const [family, pin] of Object.entries(pins)) {
+    if (pin !== undefined && !modelIds.includes(pin)) {
+      report(`the --${family} pin is not in the router's model list`);
     }
   }
   report(`config saved to ${path}`);

@@ -65,8 +65,9 @@ claudes login --help and claudes doctor --help print a command's own help.`;
 
 const LOGIN_HELP = `${LOGIN_USAGE}
 
-The tier overrides pin the model id used for each tier; without them claudes
-picks the newest id the router advertises.`;
+The tier overrides pin the model id used for each tier — any model the router
+serves, from any provider; without them claudes picks the newest Claude id the
+router advertises, or its largest-context model when it serves no Claude.`;
 
 const DOCTOR_HELP = `${DOCTOR_USAGE}
 

@@ -41,6 +41,16 @@ export function buildKeyHelper(self: SelfPaths, profile = DEFAULT_PROFILE): stri
   return `${shellQuote(self.nodePath)} ${shellQuote(self.scriptPath)} key --profile ${shellQuote(profile)}`;
 }
 
+/**
+ * Claude Code's auto-compact trigger, as a percentage of the context window.
+ * A routed session compacts at 70% by default — earlier than Claude Code's
+ * own default, so long agent runs on smaller non-Claude windows keep room for
+ * the compaction turn itself. A value in the developer's shell wins: the
+ * settings env would otherwise override it, so it is then left out.
+ */
+export const AUTOCOMPACT_PCT_VAR = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE";
+export const DEFAULT_AUTOCOMPACT_PCT = "70";
+
 /** The value pinned for NO_PROXY/no_proxy when the router is on loopback. */
 const LOOPBACK_NO_PROXY = "127.0.0.1,localhost,::1";
 
@@ -262,6 +272,9 @@ export function buildSettings(
   if (launch !== undefined) {
     env.ANTHROPIC_DEFAULT_FABLE_MODEL = tiers.fable ?? "";
     Object.assign(env, launch.model.env);
+    if (nonEmpty(parentEnv[AUTOCOMPACT_PCT_VAR]) === undefined) {
+      env[AUTOCOMPACT_PCT_VAR] = DEFAULT_AUTOCOMPACT_PCT;
+    }
   }
   return {
     ...(launch?.model.model === undefined ? {} : { model: launch.model.model }),
