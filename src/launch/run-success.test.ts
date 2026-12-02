@@ -430,8 +430,11 @@ describe("run: auto-compaction", () => {
   });
 
   test("the developer's own percentage wins, pinned so no settings file can beat it", async () => {
-    const settings = await launched({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "85" });
-    expect(settings.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBe("85");
-    expect(h.spawnCalls[0]?.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBe("85");
+    for (const pct of ["85", "1", "100"]) {
+      h.spawnCalls.length = 0;
+      const settings = await launched({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: pct });
+      expect(settings.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBe(pct);
+      expect(h.spawnCalls[0]?.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBe(pct);
+    }
   });
 });
