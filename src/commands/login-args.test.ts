@@ -129,6 +129,24 @@ describe("login argument handling", () => {
     expect(inlineUrl).toEqual({ ok: true, args: { url: ROUTER, overrides: {} } });
   });
 
+  test("accepts any other provider's model id, and --fable, for every flag and form", () => {
+    for (const flag of ["--opus", "--sonnet", "--haiku", "--fable"]) {
+      for (const id of [
+        "gpt-6.2-sol",
+        "deepseek/deepseek-v4",
+        "glm-5.3-flash",
+        "claude-fable-5-2",
+      ]) {
+        for (const args of [[flag, id], [`${flag}=${id}`]]) {
+          expect(parseLoginArgs(["--url", ROUTER, ...args])).toEqual({
+            ok: true,
+            args: { url: ROUTER, overrides: { [flag.slice(2)]: id } },
+          });
+        }
+      }
+    }
+  });
+
   test("accepts undecorated major, minor and dated tier ids for every flag and form", () => {
     for (const tier of TIER_FAMILIES) {
       for (const family of TIER_FAMILIES) {
@@ -158,7 +176,7 @@ describe("login argument handling", () => {
           }
           const message = parsed.message;
           expect(message.split("\n\n")[0]).toBe(
-            `claudes login: ${flag} is not a valid model id — use an undecorated Claude tier ID`,
+            `claudes login: ${flag} is not a valid model id — use an id the router serves (Claude ids undecorated)`,
           );
           if (bad !== tier) {
             expect(message).not.toContain(bad);

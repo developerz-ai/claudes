@@ -234,6 +234,9 @@ const CLAUDES_FLAG_CHECKS: Readonly<Record<string, () => Promise<void>>> = {
   "--haiku": async () => {
     expect(parseLoginArgs(["--url", LOGIN_URL, "--haiku", "claude-haiku-4-5"]).ok).toBe(true);
   },
+  "--fable": async () => {
+    expect(parseLoginArgs(["--url", LOGIN_URL, "--fable", "gpt-6.2-sol"]).ok).toBe(true);
+  },
   "--live": async () => {
     const { deps, out, err } = noConfigDoctorDeps();
     const code = await runDoctor(["--live"], deps);

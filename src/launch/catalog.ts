@@ -4,6 +4,7 @@ import {
   DEFAULT_TIERS,
   type ModelFamily,
   parseTierId,
+  pickDefaultModel,
   TIER_FAMILIES,
   type TierName,
 } from "../tiers";
@@ -105,10 +106,17 @@ export function resolveCatalog(config: Config, rows?: readonly ModelEntry[]): Ca
     ...candidates.filter((entry) => preferred.has(entry.id)),
     ...candidates.filter((entry) => !preferred.has(entry.id)),
   ].map(pickerRow);
+  // A missing tier follows a served Claude tier (a Claude pin included), then
+  // the served default — never a foreign pin: pinning haiku to a small model
+  // must not pull opus down with it.
+  const claudeTier = (family: ModelFamily): string | undefined => {
+    const id = byFamily.get(family);
+    return id !== undefined && parseTierId(id) !== undefined ? id : undefined;
+  };
   const fallback =
-    TIER_FAMILIES.map((family) => byFamily.get(family)).find((id) => id !== undefined) ??
-    byFamily.get("fable") ??
-    picker[0]?.model;
+    TIER_FAMILIES.map(claudeTier).find((id) => id !== undefined) ??
+    claudeTier("fable") ??
+    pickDefaultModel(candidates);
   if (fallback === undefined) throw new Error("live catalog has no usable model");
   const familyModel = (family: TierName): string => {
     const id = byFamily.get(family);

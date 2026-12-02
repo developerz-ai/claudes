@@ -285,11 +285,30 @@ test("login refuses an empty catalog and warns about missing families in a usabl
   expect(empty.writeConfigCalls).toHaveLength(0);
 
   const custom = harness(home, {
-    fetch: stubFetch({ modelsBody: '{"data":[{"id":"provider/model"}]}' }),
+    fetch: stubFetch({
+      modelsBody:
+        '{"data":[{"id":"provider/model","max_input_tokens":128000},{"id":"gpt-6.2-sol","max_input_tokens":500000}]}',
+    }),
   });
-  expect((await login(["--url", ROUTER], custom.deps)).ok).toBe(true);
+  const result = await login(["--url", ROUTER], custom.deps);
+  expect(result.ok).toBe(true);
+  // A router with no Claude models: every tier takes the served default, never
+  // an id the router cannot answer.
+  expect(result.ok ? result.config.tiers : undefined).toEqual({
+    opus: "gpt-6.2-sol",
+    sonnet: "gpt-6.2-sol",
+    haiku: "gpt-6.2-sol",
+  });
   expect(
-    custom.stdout.filter((line) => line.includes("the stored snapshot uses a default")),
+    custom.stdout.filter((line) => line.includes("tier; using gpt-6.2-sol — pin another with --")),
   ).toHaveLength(3);
   assertNoKeyFragment(custom.stdout.join("\n"), KEY);
+});
+
+test("login keeps a pin the router does not list, and says so", async () => {
+  const h = harness(home, { fetch: stubFetch({ modelsBody: '{"data":[{"id":"gpt-6.2-sol"}]}' }) });
+  const result = await login(["--url", ROUTER, "--fable", "deepseek-v4"], h.deps);
+  expect(result.ok ? result.config.pins : undefined).toEqual({ fable: "deepseek-v4" });
+  expect(result.ok ? result.config.tiers.fable : undefined).toBe("deepseek-v4");
+  expect(h.stdout).toContain("the --fable pin is not in the router's model list");
 });

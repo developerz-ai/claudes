@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_TIERS, parseTierId, resolveTiers } from "./tiers";
+import { DEFAULT_TIERS, parseTierId, pickDefaultModel, resolveTiers } from "./tiers";
 
 describe("resolveTiers", () => {
   test("picks the newest id per family", () => {
@@ -59,18 +59,36 @@ describe("resolveTiers", () => {
     ).toEqual(DEFAULT_TIERS);
   });
 
-  test("defaults fill every family the router does not list", () => {
+  test("defaults fill the tiers only when the router serves nothing usable", () => {
     expect(DEFAULT_TIERS).toEqual({
       opus: "claude-opus-5-5",
       sonnet: "claude-sonnet-5-5",
       haiku: "claude-haiku-4-5",
     });
     expect(resolveTiers([])).toEqual(DEFAULT_TIERS);
+  });
+
+  test("a family the router does not serve takes another served Claude family", () => {
+    // Before: the unserved defaults, so the stored snapshot named models the
+    // router could not answer.
     expect(resolveTiers(["claude-haiku-4-5"])).toEqual({
-      opus: DEFAULT_TIERS.opus,
-      sonnet: DEFAULT_TIERS.sonnet,
+      opus: "claude-haiku-4-5",
+      sonnet: "claude-haiku-4-5",
       haiku: "claude-haiku-4-5",
     });
+    expect(resolveTiers(["claude-sonnet-5-5", "claude-opus-5-5"]).haiku).toBe("claude-opus-5-5");
+    expect(resolveTiers(["claude-fable-5-2"]).sonnet).toBe("claude-fable-5-2");
+  });
+
+  test("a router with no Claude models fills every tier with the served fallback", () => {
+    expect(resolveTiers(["gpt-6.2-sol", "glm-5.3"], {}, "gpt-6.2-sol")).toEqual({
+      opus: "gpt-6.2-sol",
+      sonnet: "gpt-6.2-sol",
+      haiku: "gpt-6.2-sol",
+    });
+    expect(resolveTiers(["gpt-6.2-sol"], { haiku: "glm-5.3-flash" }, "gpt-6.2-sol").haiku).toBe(
+      "glm-5.3-flash",
+    );
   });
 
   test("overrides win over everything, including the newest advertised id", () => {
@@ -84,5 +102,29 @@ describe("resolveTiers", () => {
       sonnet: "claude-sonnet-4-5",
       haiku: "claude-haiku-4-5-20240725",
     });
+  });
+});
+
+describe("pickDefaultModel", () => {
+  test("prefers the largest context window, then the newest version", () => {
+    expect(
+      pickDefaultModel([
+        { id: "codex-auto-review", contextTokens: 272_000 },
+        { id: "gpt-6.1-sol", contextTokens: 500_000 },
+        { id: "gpt-6.2-sol", contextTokens: 500_000 },
+        { id: "gpt-6.10-sol", contextTokens: 500_000 },
+        { id: "glm-5.3" },
+      ]),
+    ).toBe("gpt-6.10-sol");
+  });
+
+  test("a model of unknown size ranks below every known size", () => {
+    expect(pickDefaultModel([{ id: "zz-unknown" }, { id: "aa-known", contextTokens: 8_000 }])).toBe(
+      "aa-known",
+    );
+  });
+
+  test("nothing served means no default", () => {
+    expect(pickDefaultModel([])).toBeUndefined();
   });
 });

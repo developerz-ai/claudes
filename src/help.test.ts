@@ -31,7 +31,7 @@ const EXPECTED_SCOPE_FLAGS: Readonly<Record<HelpScope, readonly string[]>> = {
     "--restricted",
     "--profile",
   ],
-  login: ["--url", "--opus", "--sonnet", "--haiku", "--profile"],
+  login: ["--url", "--opus", "--sonnet", "--haiku", "--fable", "--profile"],
   doctor: ["--live", "--profile"],
 };
 
