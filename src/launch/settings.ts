@@ -52,6 +52,15 @@ export function buildKeyHelper(self: SelfPaths, profile = DEFAULT_PROFILE): stri
 export const AUTOCOMPACT_PCT_VAR = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE";
 export const DEFAULT_AUTOCOMPACT_PCT = "70";
 
+/**
+ * The shell's percentage when it is a whole number from 1 to 100, else the
+ * default. Only that shape is ever written to the settings file: anything else
+ * — a router key exported into the wrong variable included — stays out of it.
+ */
+function autocompactPct(value: string | undefined): string {
+  return value !== undefined && /^(100|[1-9][0-9]?)$/.test(value) ? value : DEFAULT_AUTOCOMPACT_PCT;
+}
+
 /** The value pinned for NO_PROXY/no_proxy when the router is on loopback. */
 const LOOPBACK_NO_PROXY = "127.0.0.1,localhost,::1";
 
@@ -273,7 +282,7 @@ export function buildSettings(
   if (launch !== undefined) {
     env.ANTHROPIC_DEFAULT_FABLE_MODEL = tiers.fable ?? "";
     Object.assign(env, launch.model.env);
-    env[AUTOCOMPACT_PCT_VAR] = nonEmpty(parentEnv[AUTOCOMPACT_PCT_VAR]) ?? DEFAULT_AUTOCOMPACT_PCT;
+    env[AUTOCOMPACT_PCT_VAR] = autocompactPct(parentEnv[AUTOCOMPACT_PCT_VAR]);
   }
   return {
     ...(launch?.model.model === undefined ? {} : { model: launch.model.model }),

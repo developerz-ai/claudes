@@ -182,8 +182,9 @@ model choices in its own settings when you ask it to persist the choice.
 A session auto-compacts at 70% of its context window
 (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70` in the generated settings), so long runs
 on smaller windows keep room for the compaction turn. Export your own
-`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` to change it: the generated settings then pin
-your value, so a user or project settings file cannot override it.
+`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (a whole number from 1 to 100) to change
+it: the generated settings then pin your value, so a user or project settings
+file cannot override it. Any other value is ignored and 70 is used.
 
 Context windows use the router's reported size for the launch model.
 A configured `maxContextTokens` overrides that size, and shell overrides
