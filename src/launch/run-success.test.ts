@@ -438,3 +438,33 @@ describe("run: auto-compaction", () => {
     }
   });
 });
+
+describe("run: server tools follow the router's version", () => {
+  const routerAt =
+    (version: string): FetchLike =>
+    async (url, init) =>
+      url.endsWith("/healthz") ? Response.json({ version }) : healthyFetch(url, init);
+
+  async function launchedOn(version: string): Promise<Settings> {
+    expect(
+      await h.drive(["-p", "hello"], {
+        env: { HOME: h.home, PATH: h.binDir },
+        fetch: routerAt(version),
+        spawnScript: (child) => child.emit("exit", 0, null),
+      }),
+    ).toBe(0);
+    return JSON.parse(readFileSync(settingsPath(h), "utf8")) as Settings;
+  }
+
+  test("router 2.84.0 serves WebSearch and the advisor: nothing is turned off", async () => {
+    const settings = await launchedOn("2.84.0");
+    expect(settings.permissions.deny).toEqual([]);
+    expect(settings.env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL).toBeUndefined();
+  });
+
+  test("router 2.83.1 still refuses them on SDK fallback: both stay off", async () => {
+    const settings = await launchedOn("2.83.1");
+    expect(settings.permissions.deny).toEqual(["WebSearch"]);
+    expect(settings.env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL).toBe("1");
+  });
+});

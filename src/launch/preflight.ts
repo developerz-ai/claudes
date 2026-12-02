@@ -84,14 +84,14 @@ export async function preflight(
   baseUrl: string,
   fetchImpl: FetchLike,
   timeoutMs: number,
-): Promise<void> {
+): Promise<string> {
   try {
-    await health(baseUrl, fetchImpl, timeoutMs);
+    return await health(baseUrl, fetchImpl, timeoutMs);
   } catch (err) {
     if (!(err instanceof RouterError) || !err.timedOut) {
       throw err;
     }
-    await health(baseUrl, fetchImpl, timeoutMs);
+    return await health(baseUrl, fetchImpl, timeoutMs);
   }
 }
 
@@ -115,17 +115,23 @@ export async function preflightCatalog(
   config: Config,
   fetchImpl: FetchLike,
   timeoutMs: number,
-): Promise<{ readonly rows?: readonly ModelEntry[]; readonly rejected: boolean }> {
+): Promise<{
+  readonly rows?: readonly ModelEntry[];
+  readonly rejected: boolean;
+  readonly routerVersion: string;
+}> {
   // A listener on the saved address must first answer the router health check.
-  await preflight(config.baseUrl, fetchImpl, timeoutMs);
+  const routerVersion = await preflight(config.baseUrl, fetchImpl, timeoutMs);
   try {
     return {
       rows: await models(config.baseUrl, config.key, fetchImpl, timeoutMs),
       rejected: false,
+      routerVersion,
     };
   } catch (error) {
     return {
       rejected: error instanceof RouterError && (error.status === 401 || error.status === 403),
+      routerVersion,
     };
   }
 }
