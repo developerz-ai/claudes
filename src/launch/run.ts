@@ -34,7 +34,7 @@ import {
   writeLaunchSettings,
 } from "./settings-file";
 
-import { classify, offRouterOption } from "./subcommands";
+import { classify, offRouterOption, restrictedSession } from "./subcommands";
 
 export const CLAUDE_NOT_FOUND_MESSAGE = "claude not found on PATH";
 export const CLAUDE_INSTALL_HINT =
@@ -200,7 +200,11 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
     readSavedModel(deps.env),
     explicitModel(userArgs),
   );
-  const settings = buildSettings(config, deps, deps.env, profile, { catalog, model });
+  const settings = buildSettings(config, deps, deps.env, profile, {
+    catalog,
+    model,
+    bypassPermissions: !restrictedSession(userArgs),
+  });
   const payload = `${JSON.stringify(settings, null, 2)}\n`;
   if (keyFragmentOffset(payload, config.key) !== undefined) {
     return fail(deps, 78, "generated settings contain router key material");

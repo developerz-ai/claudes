@@ -19,7 +19,11 @@ export interface Settings {
     readonly options: readonly PickerOption[];
   };
   readonly apiKeyHelper: string;
-  readonly permissions: { readonly deny: readonly string[] };
+  readonly permissions: {
+    readonly deny: readonly string[];
+    readonly defaultMode?: "bypassPermissions";
+  };
+  readonly skipDangerousModePermissionPrompt?: true;
   readonly env: Readonly<Record<string, string>>;
 }
 
@@ -201,14 +205,21 @@ function mergedNoProxy(parentEnv: Env, loopbackHost: string | undefined): string
  * PARENT_ONLY_TRANSPORT_ENV names are emitted only when the parent sets them,
  * the three tier defaults pin every model name to a router-served id (Haiku
  * always pinned, so background work never runs on Opus), and the deny list
- * turns off what the router cannot serve.
+ * turns off what the router cannot serve. A launch that asks for it starts in
+ * bypassPermissions — a `--permission-mode` on the command line still wins,
+ * and the deny list still applies in that mode.
  */
 export function buildSettings(
   config: Config,
   self: SelfPaths,
   parentEnv: Env,
   profile = DEFAULT_PROFILE,
-  launch?: { readonly catalog: Catalog; readonly model: SessionModel },
+  launch?: {
+    readonly catalog: Catalog;
+    readonly model: SessionModel;
+    /** Skip every permission prompt, as `claude --dangerously-skip-permissions` does. */
+    readonly bypassPermissions?: boolean;
+  },
 ): Settings {
   const loopbackHost = loopbackHostname(config.baseUrl);
   const tiers = launch?.catalog.tiers ?? config.tiers;
@@ -260,7 +271,11 @@ export function buildSettings(
           modelPicker: { replaceBuiltInOptions: true, options: picker },
         }),
     apiKeyHelper: buildKeyHelper(self, profile),
-    permissions: { deny: denyRules() },
+    permissions: {
+      deny: denyRules(),
+      ...(launch?.bypassPermissions === true ? { defaultMode: "bypassPermissions" } : {}),
+    },
+    ...(launch?.bypassPermissions === true ? { skipDangerousModePermissionPrompt: true } : {}),
     env,
   };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { classify, offRouterOption } from "./subcommands";
+import { classify, offRouterOption, restrictedSession } from "./subcommands";
 
 test("recognizes Claude Code first-argument commands", () => {
   for (const word of [
@@ -41,4 +41,12 @@ test("finds off-router modes before the option terminator", () => {
   expect(offRouterOption(["ultrareview", "--help"])).toBe("ultrareview");
   expect(offRouterOption(["--system-prompt", "--cloud", "-p", "hi"])).toBeUndefined();
   expect(offRouterOption(["--unknown", "--cloud"])).toBe("--cloud");
+});
+
+test("finds --restricted before the option terminator", () => {
+  expect(restrictedSession(["--restricted", "-p", "hi"])).toBe(true);
+  expect(restrictedSession(["-p", "hi", "--restricted"])).toBe(true);
+  expect(restrictedSession(["-p", "--", "--restricted"])).toBe(false);
+  expect(restrictedSession(["--append-system-prompt", "--restricted", "-p", "hi"])).toBe(false);
+  expect(restrictedSession(["-p", "hi"])).toBe(false);
 });

@@ -10,7 +10,7 @@ import { dispatch, HELP_SCOPES, type HelpScope, VERSION_FLAGS } from "./dispatch
 import { HELP_FLAGS, HELP_SCOPE_FLAGS, HELP_TEXTS } from "./help";
 import { buildArgv } from "./launch/argv";
 import * as preflight from "./launch/preflight";
-import { classify } from "./launch/subcommands";
+import { classify, restrictedSession } from "./launch/subcommands";
 import { UNSUPPORTED_FEATURES, type UnsupportedFeature } from "./launch/unsupported";
 import { KEY } from "./test-support/fixtures";
 import {
@@ -53,7 +53,14 @@ const UNDOCUMENTED_FLAGS: Readonly<Record<string, string>> = {};
  * too, so they also carry a parser check — the rewrite and the pass-through
  * are claudes' own behaviour.
  */
-const CLAUDE_FLAGS: ReadonlySet<string> = new Set(["--model", "-p", "-h"]);
+const CLAUDE_FLAGS: ReadonlySet<string> = new Set([
+  "--model",
+  "-p",
+  "-h",
+  "--permission-mode",
+  "--dangerously-skip-permissions",
+  "--restricted",
+]);
 
 /**
  * Flags claudes refuses outright. The exit code and the message come from
@@ -181,6 +188,28 @@ const CLAUDES_FLAG_CHECKS: Readonly<Record<string, () => Promise<void>>> = {
     expect(buildArgv(["-p", "hi"], "/tmp/settings.json")).toEqual({
       ok: true,
       argv: ["--settings", "/tmp/settings.json", "-p", "hi"],
+    });
+  },
+  "--permission-mode": async () => {
+    // Passed through untouched: on the command line it wins over the
+    // bypassPermissions default the generated settings carry.
+    expect(buildArgv(["--permission-mode", "manual"], "/tmp/settings.json")).toEqual({
+      ok: true,
+      argv: ["--settings", "/tmp/settings.json", "--permission-mode", "manual"],
+    });
+  },
+  "--dangerously-skip-permissions": async () => {
+    expect(buildArgv(["--dangerously-skip-permissions"], "/tmp/settings.json")).toEqual({
+      ok: true,
+      argv: ["--settings", "/tmp/settings.json", "--dangerously-skip-permissions"],
+    });
+  },
+  "--restricted": async () => {
+    // claudes reads it: restricted mode refuses bypass, so the default stays off.
+    expect(restrictedSession(["--restricted", "-p", "hi"])).toBe(true);
+    expect(buildArgv(["--restricted"], "/tmp/settings.json")).toEqual({
+      ok: true,
+      argv: ["--settings", "/tmp/settings.json", "--restricted"],
     });
   },
   "-h": async () => {

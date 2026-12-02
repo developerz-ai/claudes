@@ -46,3 +46,17 @@ export function offRouterOption(args: readonly string[]): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * True when the session runs in Claude Code's restricted mode, which refuses
+ * bypassPermissions outright: the launcher's default mode must then stay off.
+ */
+export function restrictedSession(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === undefined || arg === "--") break;
+    if (arg === "--restricted") return true;
+    if (TEXT_OPTIONS.has(arg) && args[i + 1] !== "--") i++;
+  }
+  return false;
+}

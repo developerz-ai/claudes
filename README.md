@@ -94,6 +94,15 @@ claudes --help           # what claudes itself accepts
 `claude-opus`, `claude-sonnet` and `claude-haiku` (with or without a `[1m]`
 suffix) are normalised to them.
 
+A session starts with every permission check off, like
+`claude --dangerously-skip-permissions`: the generated settings set
+`permissions.defaultMode` to `bypassPermissions` and skip the one-time
+bypass-mode prompt. Pick another mode for one session with Claude Code's own
+flag, for example `claudes --permission-mode manual`, which wins over the
+settings. `--restricted` sessions keep Claude Code's own default, because
+restricted mode refuses bypass. Features the router cannot serve stay denied in
+every mode.
+
 `claudes` itself owns seven first arguments: `login`, `doctor`, `key`,
 `profile`, `--version` (`-v`), `--help` and `--profile <name>`.
 
@@ -105,7 +114,8 @@ because they can run outside the router.
 
 `claudes --help` prints a help text on stdout and exits 0. It names the flags
 `claudes` owns itself — `--version`, `-v`, `--help` and `--profile` — and the Claude
-Code flags `--model`, `-p` and `-h`.
+Code flags `--model`, `-p`, `-h`, `--permission-mode`, `--dangerously-skip-permissions`
+and `--restricted`.
 
 `claudes key` is the internal helper Claude Code calls to fetch the router
 key. It accepts exactly `--profile <name>` or no arguments. The legacy
