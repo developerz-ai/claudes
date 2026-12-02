@@ -45,8 +45,9 @@ export function buildKeyHelper(self: SelfPaths, profile = DEFAULT_PROFILE): stri
  * Claude Code's auto-compact trigger, as a percentage of the context window.
  * A routed session compacts at 70% by default — earlier than Claude Code's
  * own default, so long agent runs on smaller non-Claude windows keep room for
- * the compaction turn itself. A value in the developer's shell wins: the
- * settings env would otherwise override it, so it is then left out.
+ * the compaction turn itself. A value in the developer's shell wins, so it is
+ * pinned in its place: Claude Code merges settings env per key, and leaving
+ * the key out would let a value in a user or project settings file beat it.
  */
 export const AUTOCOMPACT_PCT_VAR = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE";
 export const DEFAULT_AUTOCOMPACT_PCT = "70";
@@ -272,9 +273,7 @@ export function buildSettings(
   if (launch !== undefined) {
     env.ANTHROPIC_DEFAULT_FABLE_MODEL = tiers.fable ?? "";
     Object.assign(env, launch.model.env);
-    if (nonEmpty(parentEnv[AUTOCOMPACT_PCT_VAR]) === undefined) {
-      env[AUTOCOMPACT_PCT_VAR] = DEFAULT_AUTOCOMPACT_PCT;
-    }
+    env[AUTOCOMPACT_PCT_VAR] = nonEmpty(parentEnv[AUTOCOMPACT_PCT_VAR]) ?? DEFAULT_AUTOCOMPACT_PCT;
   }
   return {
     ...(launch?.model.model === undefined ? {} : { model: launch.model.model }),
