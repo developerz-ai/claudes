@@ -54,22 +54,26 @@ export const UNSUPPORTED_FEATURES: readonly UnsupportedFeature[] = [
   },
 ];
 
-/** `major.minor.patch` of a version string, ignoring any pre-release or build suffix. */
-function versionTriple(version: string): readonly number[] | undefined {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
-  return match === null ? undefined : [Number(match[1]), Number(match[2]), Number(match[3])];
-}
+/** A strict SemVer `major.minor.patch[-pre][+build]`; undefined for anything else. */
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
-/** True when the router at `routerVersion` serves a feature that ships in `servedFrom`. */
+/**
+ * True when the router at `routerVersion` serves a feature that ships in the
+ * release `servedFrom`. SemVer precedence: a pre-release of that release
+ * (`2.84.0-rc.1`) is below it, a build suffix is ignored, and a version that
+ * is not strict SemVer — or unknown — serves nothing.
+ */
 function serves(routerVersion: string | undefined, servedFrom: string): boolean {
-  const have = routerVersion === undefined ? undefined : versionTriple(routerVersion);
-  const need = versionTriple(servedFrom);
-  if (have === undefined || need === undefined) return false;
-  for (let i = 0; i < 3; i++) {
-    const diff = (have[i] ?? 0) - (need[i] ?? 0);
+  const have = routerVersion === undefined ? null : SEMVER.exec(routerVersion);
+  const need = SEMVER.exec(servedFrom);
+  if (have === null || need === null) return false;
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(have[i]) - Number(need[i]);
     if (diff !== 0) return diff > 0;
   }
-  return true;
+  // Same release triple: only the release itself, never its pre-release, serves it.
+  return have[4] === undefined;
 }
 
 /** The rows still turned off for a router at `routerVersion` (unknown: all of them). */

@@ -35,14 +35,32 @@ describe("unsupported features table", () => {
 
 describe("router-version gate", () => {
   test("both server tools stay off below router 2.84.0 and when the version is unknown", () => {
-    for (const version of [undefined, "1.4.2", "2.83.1", "2.83.99", "garbage"]) {
+    for (const version of [
+      undefined,
+      "1.4.2",
+      "2.83.1",
+      "2.83.99",
+      "garbage",
+      "2.84.0-rc.1+build",
+      "2.84.0-rc.1",
+      "2.84.0garbage",
+      "2.84",
+      "02.84.0",
+    ]) {
       expect(denyRules(version)).toEqual(["WebSearch"]);
       expect(disabledEnv(version)).toEqual({ CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" });
     }
   });
 
   test("a router that fails server tools over (2.84.0+) turns nothing off", () => {
-    for (const version of ["2.84.0", "2.84.1", "2.100.0", "3.0.0", "2.84.0-rc.1+build"]) {
+    for (const version of [
+      "2.84.0",
+      "2.84.1",
+      "2.100.0",
+      "3.0.0",
+      "2.84.0+build.7",
+      "2.84.1-rc.1",
+    ]) {
       expect(denyRules(version)).toEqual([]);
       expect(disabledEnv(version)).toEqual({});
     }
