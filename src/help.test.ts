@@ -19,7 +19,18 @@ import { assertNoKeyFragment } from "./test-support/redact";
  * flag fails even when the scope's own inventory shrinks with it.
  */
 const EXPECTED_SCOPE_FLAGS: Readonly<Record<HelpScope, readonly string[]>> = {
-  top: ["--version", "-v", "--help", "--model", "-p", "-h", "--profile"],
+  top: [
+    "--version",
+    "-v",
+    "--help",
+    "--model",
+    "-p",
+    "-h",
+    "--permission-mode",
+    "--dangerously-skip-permissions",
+    "--restricted",
+    "--profile",
+  ],
   login: ["--url", "--opus", "--sonnet", "--haiku", "--profile"],
   doctor: ["--live", "--profile"],
 };

@@ -304,7 +304,7 @@ describe("run: settings file", () => {
     expect(seen.dirMode).toBe(0o700);
     const payload = JSON.parse(seen.text);
     expect(payload.apiKeyHelper).toBe(`'${NODE}' '${SCRIPT}' key --profile 'default'`);
-    expect(payload.permissions).toEqual({ deny: ["WebSearch"] });
+    expect(payload.permissions).toEqual({ deny: ["WebSearch"], defaultMode: "bypassPermissions" });
     expect(payload.env.ANTHROPIC_BASE_URL).toBe(ROUTER);
     expect(payload.env.ANTHROPIC_AUTH_TOKEN).toBe("");
     expect(payload.env.CLAUDE_CODE_USE_BEDROCK).toBe("");

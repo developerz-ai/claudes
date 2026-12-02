@@ -11,10 +11,18 @@ import { HELP_FLAG, type HelpScope, VERSION_FLAGS } from "./dispatch";
 
 /**
  * Claude Code's own flags, which claudes passes through: it rewrites --model's
- * value and leaves -p alone. The top-level help names them, so they belong to
+ * value and leaves the rest alone; the permission flags are named because a
+ * session starts in bypassPermissions unless one of them says otherwise. The top-level help names them, so they belong to
  * the help contract the README is checked against.
  */
-export const PASSTHROUGH_FLAGS = ["--model", "-p", "-h"] as const;
+export const PASSTHROUGH_FLAGS = [
+  "--model",
+  "-p",
+  "-h",
+  "--permission-mode",
+  "--dangerously-skip-permissions",
+  "--restricted",
+] as const;
 
 /** The flags the top-level help names: claudes' own, plus the passthrough ones. */
 export const HELP_FLAGS = [...VERSION_FLAGS, HELP_FLAG, ...PASSTHROUGH_FLAGS, "--profile"] as const;
@@ -32,7 +40,8 @@ claudes runs Claude Code against your team's router, using the router key
 stored by claudes login. Local management commands run directly in Claude
 Code without checking the router. Session launches use generated settings
 and read the current model list and context sizes from the router. Cloud and Desktop
-modes are refused, as are arguments shaped like a router key.
+modes are refused, as are arguments shaped like a router key. Sessions skip
+every permission prompt by default, as --dangerously-skip-permissions does.
 
 Options:
   --version, -v    print claudes' version and exit
@@ -43,6 +52,8 @@ Claude Code's own flags, passed through:
   --model <tier>   choose opus, sonnet, haiku, fable (when served) or a model ID
   -p <prompt>      run one prompt and print the answer
   -h              show Claude Code help without checking the router
+  --permission-mode <mode>  start in another mode, such as manual or plan
+  --restricted     Claude Code's restricted mode; it keeps its own default mode
 
 Commands:
   login            store your router key and the router's model tiers

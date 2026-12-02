@@ -374,3 +374,31 @@ test("launch installs the current picker and replaces a retired saved model with
   ]);
   expect(readFileSync(userSettings, "utf8")).toBe(saved);
 });
+
+describe("run: the session's permission mode", () => {
+  async function launched(args: readonly string[]): Promise<Settings> {
+    expect(
+      await h.drive(args, {
+        env: { HOME: h.home, PATH: h.binDir },
+        fetch: healthyFetch,
+        spawnScript: (child) => child.emit("exit", 0, null),
+      }),
+    ).toBe(0);
+    const text = readFileSync(settingsPath(h), "utf8");
+    assertNoKeyFragment(text, KEY);
+    return JSON.parse(text) as Settings;
+  }
+
+  test("a session skips every permission prompt by default", async () => {
+    const settings = await launched(["-p", "hello"]);
+    expect(settings.permissions.defaultMode).toBe("bypassPermissions");
+    expect(settings.skipDangerousModePermissionPrompt).toBe(true);
+    expect(settings.permissions.deny).toEqual(denyRules());
+  });
+
+  test("--restricted keeps Claude Code's own mode, which refuses bypass", async () => {
+    const settings = await launched(["--restricted", "-p", "hello"]);
+    expect(settings.permissions.defaultMode).toBeUndefined();
+    expect(settings.skipDangerousModePermissionPrompt).toBeUndefined();
+  });
+});
