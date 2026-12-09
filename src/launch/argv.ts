@@ -4,6 +4,41 @@ export type ArgvResult =
   | { readonly ok: true; readonly argv: string[] }
   | { readonly ok: false; readonly exitCode: 64; readonly message: string };
 
+/** Options with exactly one value, which may itself look like a flag. */
+const SINGLE_VALUE_OPTIONS = new Set([
+  "--system-prompt",
+  "--append-system-prompt",
+  "--system-prompt-file",
+  "--append-system-prompt-file",
+  "--agents",
+  "--json-schema",
+  "--model",
+  "--effort",
+  "--setting-sources",
+]);
+
+export function hasOptionValue(args: readonly string[], index: number): boolean {
+  return (
+    SINGLE_VALUE_OPTIONS.has(args[index] ?? "") &&
+    args[index + 1] !== undefined &&
+    args[index + 1] !== "--"
+  );
+}
+
+/** Last explicit option value, ignoring terminators and other options' values. */
+export function optionValue(args: readonly string[], option: string): string | undefined {
+  let value: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "--") break;
+    if (arg.startsWith(`${option}=`)) value = arg.slice(option.length + 1);
+    else if (arg === option && hasOptionValue(args, i) && !args[i + 1]?.startsWith("--"))
+      value = args[i + 1];
+    if (hasOptionValue(args, i)) i++;
+  }
+  return value;
+}
+
 /** Claude Code accepts the bare family name for --model; the router wants it. */
 const MODEL_ALIASES: Readonly<Record<string, string>> = {
   "claude-opus": "opus",
@@ -112,6 +147,10 @@ export function buildArgv(
       continue;
     }
     argv.push(arg);
+    if (hasOptionValue(userArgs, i)) {
+      argv.push(userArgs[i + 1] ?? "");
+      i++;
+    }
   }
   return { ok: true, argv };
 }

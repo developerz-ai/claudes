@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Env } from "../config/paths";
 import type { Config } from "../config/schema";
 import { type ModelFamily, parseTierId } from "../tiers";
+import { optionValue } from "./argv";
 import type { Catalog } from "./catalog";
 import { inheritedWindow, WINDOW_MARKER, WINDOW_VARS } from "./env";
 
@@ -30,13 +31,14 @@ function resolveModel(name: string, catalog: Catalog): string | undefined {
   return catalog.entries.has(id) ? id : undefined;
 }
 
-export function readSavedModel(env: Env): string | undefined {
-  const root =
-    env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
-  if (root === undefined) return undefined;
+/**
+ * A small JSON file, parsed; undefined when there is none, when it is not a
+ * small regular file, or when it does not parse.
+ */
+function readJsonFile(path: string): unknown {
   let fd: number | undefined;
   try {
-    fd = openSync(join(root, "settings.json"), constants.O_RDONLY | constants.O_NONBLOCK);
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
     const info = fstatSync(fd);
     if (!info.isFile() || info.size > 2 ** 20) return undefined;
     const bytes = Buffer.alloc(info.size + 1);
@@ -47,9 +49,7 @@ export function readSavedModel(env: Env): string | undefined {
       size += count;
     }
     if (size !== info.size) return undefined;
-    const parsed: unknown = JSON.parse(bytes.toString("utf8", 0, size));
-    const value = (parsed as { model?: unknown } | null)?.model;
-    return typeof value === "string" && value.length > 0 ? value : undefined;
+    return JSON.parse(bytes.toString("utf8", 0, size)) as unknown;
   } catch {
     return undefined;
   } finally {
@@ -57,16 +57,61 @@ export function readSavedModel(env: Env): string | undefined {
   }
 }
 
+/** Claude Code's own user settings file (`~/.claude/settings.json`, or the one under CLAUDE_CONFIG_DIR). */
+function userSettings(env: Env): unknown {
+  const root =
+    env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
+  return root === undefined ? undefined : readJsonFile(join(root, "settings.json"));
+}
+
+export function readSavedModel(env: Env): string | undefined {
+  const value = (userSettings(env) as { model?: unknown } | null)?.model;
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** Whether a `statusLine` value configures a command Claude Code can run. */
+function isStatusLine(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const line = value as { type?: unknown; command?: unknown };
+  return (
+    line.type === "command" &&
+    typeof line.command === "string" &&
+    line.command.trim() !== "" &&
+    !line.command.includes("\0")
+  );
+}
+
+/**
+ * Whether the developer's own settings already install a status line. The
+ * generated settings outrank every settings file Claude Code reads on its
+ * own — the user's, and the project's shared and local ones in the launch
+ * directory — so claudes writes its status line only where none of them
+ * has one. A value that configures nothing (`false`, `null`, `[]`) does not
+ * count.
+ */
+export function savedStatusLine(
+  env: Env,
+  cwd = process.cwd(),
+  args: readonly string[] = [],
+): boolean {
+  const sources = new Set(
+    (optionValue(args, "--setting-sources") ?? "user,project,local").split(","),
+  );
+  const project = join(cwd, ".claude");
+  const files: string[] = [];
+  if (sources.has("local")) files.push(join(project, "settings.local.json"));
+  if (sources.has("project")) files.push(join(project, "settings.json"));
+  const root =
+    env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
+  if (sources.has("user") && root !== undefined) files.push(join(root, "settings.json"));
+  return files.some(
+    (path) =>
+      isStatusLine((readJsonFile(path) as { statusLine?: unknown } | null)?.statusLine) === true,
+  );
+}
+
 export function explicitModel(args: readonly string[]): string | undefined {
-  let model: string | undefined;
-  for (const [index, arg] of args.entries()) {
-    if (arg === "--") break;
-    if (arg === "--model") {
-      const value = args[index + 1];
-      if (value !== undefined && !value.startsWith("--")) model = value;
-    } else if (arg.startsWith("--model=")) model = arg.slice(8);
-  }
-  return model;
+  return optionValue(args, "--model");
 }
 
 export interface SessionModel {

@@ -61,6 +61,7 @@ Commands:
   login            store your router key and the router's model tiers
   doctor           check the runtime, config, router, conflicts and wiring
   key              print the router key for Claude Code's apiKeyHelper
+  statusline       print a routed session's status line for Claude Code
   profile          list, use or remove profiles, or list a profile's models
   use <name>       set the router profile for new sessions
 

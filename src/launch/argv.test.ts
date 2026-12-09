@@ -1,8 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import { KEY } from "../test-support/fixtures";
-import { buildArgv } from "./argv";
+import { buildArgv, optionValue } from "./argv";
 
 const SETTINGS = "/home/dev/.config/claudes/settings.json";
+
+test("option values remain opaque to model rewriting and option lookup", () => {
+  for (const flag of ["--system-prompt", "--append-system-prompt", "--agents", "--json-schema"]) {
+    const args = [flag, "--model=claude-opus", "--model", "provider/custom"];
+    expect(buildArgv(args, SETTINGS)).toEqual({
+      ok: true,
+      argv: ["--settings", SETTINGS, ...args],
+    });
+    expect(optionValue(args.slice(0, 2), "--model")).toBeUndefined();
+    expect(optionValue(args, "--model")).toBe("provider/custom");
+    expect(optionValue([flag, "--settings"], "--settings")).toBeUndefined();
+  }
+  expect(
+    optionValue(["--setting-sources", "user", "--setting-sources="], "--setting-sources"),
+  ).toBe("");
+  expect(optionValue(["--", "--setting-sources=user"], "--setting-sources")).toBeUndefined();
+});
 
 describe("buildArgv", () => {
   test("prepends --settings with the generated settings path", () => {

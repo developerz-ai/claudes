@@ -24,6 +24,7 @@ export interface Settings {
     readonly defaultMode?: "bypassPermissions";
   };
   readonly skipDangerousModePermissionPrompt?: true;
+  readonly statusLine?: { readonly type: "command"; readonly command: string };
   readonly env: Readonly<Record<string, string>>;
 }
 
@@ -33,12 +34,26 @@ export function shellQuote(word: string): string {
 }
 
 /**
- * The /bin/sh command Claude Code runs to fetch the key on demand:
- * `'<node>' '<claudes>' key`. Both paths are quoted so a claudes installed
- * under a path with spaces or quotes still resolves.
+ * The /bin/sh command Claude Code runs to call claudes back:
+ * `'<node>' '<claudes>' <command> --profile '<profile>'`. Both paths are
+ * quoted so a claudes installed under a path with spaces or quotes still
+ * resolves.
  */
+function selfCommand(self: SelfPaths, command: "key" | "statusline", profile: string): string {
+  return `${shellQuote(self.nodePath)} ${shellQuote(self.scriptPath)} ${command} --profile ${shellQuote(profile)}`;
+}
+
+/** The command Claude Code runs to fetch the key on demand. */
 export function buildKeyHelper(self: SelfPaths, profile = DEFAULT_PROFILE): string {
-  return `${shellQuote(self.nodePath)} ${shellQuote(self.scriptPath)} key --profile ${shellQuote(profile)}`;
+  return selfCommand(self, "key", profile);
+}
+
+/** The command Claude Code runs for each status-line refresh. */
+export function buildStatusLine(
+  self: SelfPaths,
+  profile = DEFAULT_PROFILE,
+): Settings["statusLine"] {
+  return { type: "command", command: selfCommand(self, "statusline", profile) };
 }
 
 /**
@@ -241,6 +256,8 @@ export function buildSettings(
     readonly bypassPermissions?: boolean;
     /** The router's version from the pre-launch check; it decides what stays turned off. */
     readonly routerVersion?: string;
+    /** False when the developer's own user settings install a status line: theirs is left in place. */
+    readonly statusLine?: boolean;
   },
 ): Settings {
   const loopbackHost = loopbackHostname(config.baseUrl);
@@ -299,6 +316,9 @@ export function buildSettings(
       ...(launch?.bypassPermissions === true ? { defaultMode: "bypassPermissions" } : {}),
     },
     ...(launch?.bypassPermissions === true ? { skipDangerousModePermissionPrompt: true } : {}),
+    ...(launch === undefined || launch.statusLine === false
+      ? {}
+      : { statusLine: buildStatusLine(self, profile) }),
     env,
   };
 }

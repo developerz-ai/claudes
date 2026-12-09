@@ -2,6 +2,7 @@ import { realDoctorDeps, runDoctor } from "./commands/doctor";
 import { realKeyDeps, runKey } from "./commands/key";
 import { runLogin } from "./commands/login";
 import { runProfile } from "./commands/profile";
+import { realStatuslineDeps, runStatusline } from "./commands/statusline";
 import { dispatch } from "./dispatch";
 import { helpText } from "./help";
 import { realRunDeps, run } from "./launch/run";
@@ -23,6 +24,9 @@ async function main(argv: string[]): Promise<void> {
     }
     if (result.word === "key") {
       process.exit(runKey(argv.slice(1), realKeyDeps()));
+    }
+    if (result.word === "statusline") {
+      process.exit(await runStatusline(argv.slice(1), realStatuslineDeps()));
     }
     if (result.word === "doctor") {
       process.exit(await runDoctor(argv.slice(1), realDoctorDeps()));

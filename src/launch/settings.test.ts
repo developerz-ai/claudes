@@ -8,6 +8,7 @@ import { PROVIDER_SWITCHES } from "./provider-switches";
 import {
   buildKeyHelper,
   buildSettings,
+  buildStatusLine,
   PARENT_ONLY_TRANSPORT_ENV,
   PINNED_TRANSPORT_ENV,
   shellQuote,
@@ -49,6 +50,32 @@ describe("buildKeyHelper", () => {
     });
     expect(res.status).toBe(0);
     expect(res.stdout).toBe(`${awkward.nodePath}\n${awkward.scriptPath}\nkey\n`);
+  });
+});
+
+describe("buildStatusLine", () => {
+  test("is the statusline callback, quoting both paths and the profile", () => {
+    expect(buildStatusLine(SELF, "work")).toEqual({
+      type: "command",
+      command: "'/usr/local/bin/node' '/opt/claudes/bin/claudes.js' statusline --profile 'work'",
+    });
+  });
+
+  test("a path with spaces and quotes survives a real /bin/sh parse", () => {
+    const awkward = {
+      nodePath: "/opt/my node/bin/node",
+      scriptPath: "/opt/my claudes/it's dir/claudes.js",
+    };
+    const { command } = buildStatusLine(awkward, "work") as { command: string };
+    const res = spawnSync(
+      "/bin/sh",
+      ["-c", `set -- ${command}\nprintf '%s\\n' "$1" "$2" "$3" "$5"`],
+      {
+        encoding: "utf8",
+      },
+    );
+    expect(res.status).toBe(0);
+    expect(res.stdout).toBe(`${awkward.nodePath}\n${awkward.scriptPath}\nstatusline\nwork\n`);
   });
 });
 
@@ -345,5 +372,42 @@ describe("buildSettings", () => {
     expect(env.NO_PROXY).toBe("10.0.0.1,.corp.test");
     expect(env.no_proxy).toBe("10.0.0.1,.corp.test");
     expect(buildSettings(config(), SELF, {}).env.NO_PROXY).toBe("");
+  });
+});
+
+describe("buildSettings: the status line", () => {
+  const launch = {
+    catalog: {
+      available: true,
+      tiers: {
+        opus: "claude-opus-5-5",
+        sonnet: "claude-sonnet-5-5",
+        haiku: "claude-haiku-4-5",
+      },
+      picker: [],
+      entries: new Map(),
+      notes: [],
+    },
+    model: { env: {}, notes: [] },
+    routerVersion: "1.4.2",
+  };
+
+  test("a launch installs claudes' own status line for the selected profile", () => {
+    const settings = buildSettings(config(), SELF, {}, "work", { ...launch, statusLine: true });
+    expect(settings.statusLine).toEqual({
+      type: "command",
+      command: "'/usr/local/bin/node' '/opt/claudes/bin/claudes.js' statusline --profile 'work'",
+    });
+    assertNoKeyFragment(JSON.stringify(settings), KEY);
+  });
+
+  test("a developer who has their own status line keeps it", () => {
+    expect(
+      buildSettings(config(), SELF, {}, "work", { ...launch, statusLine: false }).statusLine,
+    ).toBeUndefined();
+  });
+
+  test("settings built without a launch — doctor's wiring probe aside, no session — carry none", () => {
+    expect(buildSettings(config(), SELF, {}).statusLine).toBeUndefined();
   });
 });

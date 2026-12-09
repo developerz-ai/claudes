@@ -423,3 +423,27 @@ describe("run: redaction", () => {
     assertNoKeyFragment(errText(), KEY);
   });
 });
+
+describe("run: status line", () => {
+  const launch = async (): Promise<Record<string, unknown>> => {
+    await h.drive(["-p", "hi"], { spawnScript: (child) => child.emit("exit", 0, null) });
+    return JSON.parse(readFileSync(launchSettings(), "utf8")) as Record<string, unknown>;
+  };
+
+  test("a routed session installs claudes' status line", async () => {
+    const settings = await launch();
+    expect(settings.statusLine).toEqual({
+      type: "command",
+      command: `'${NODE}' '${SCRIPT}' statusline --profile 'default'`,
+    });
+  });
+
+  test("a status line of the developer's own is not replaced", async () => {
+    mkdirSync(join(h.home, ".claude"), { recursive: true });
+    writeFileSync(
+      join(h.home, ".claude", "settings.json"),
+      JSON.stringify({ statusLine: { type: "command", command: "~/.claude/mine.sh" } }),
+    );
+    expect((await launch()).statusLine).toBeUndefined();
+  });
+});
