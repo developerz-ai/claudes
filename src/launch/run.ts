@@ -69,6 +69,8 @@ export interface RunDeps {
   readonly scriptPath: string;
   /** Whether the parent's stdin is a TTY; a TTY means SIGINT reaches the child via the process group, so claudes must not also forward it. */
   readonly stdinIsTTY: boolean;
+  /** The loaded profile's key for a routed session; its value is stripped from the child env by name or by content. */
+  readonly key?: string;
   readonly spawn?: SpawnFn;
   readonly signals?: SignalWiring;
 }
@@ -224,7 +226,7 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
 
   // The settings file stays on disk after this launcher exits (see above), so
   // there is no cleanup on any exit path from here on.
-  return await execClaude(claudePath, argv.argv, deps);
+  return await execClaude(claudePath, argv.argv, { ...deps, key: config.key });
 }
 
 /** The shared shape of the two rerouting refusals: exit 64, the name only. */
@@ -243,7 +245,10 @@ async function execClaude(
 ): Promise<number> {
   const spawnFn: SpawnFn =
     deps.spawn ?? ((command, args, options) => spawn(command, [...args], options) as Child);
-  const child = spawnFn(claudePath, argv, { stdio: "inherit", env: buildChildEnv(deps.env) });
+  const child = spawnFn(claudePath, argv, {
+    stdio: "inherit",
+    env: buildChildEnv(deps.env, deps.key),
+  });
   const wiring = deps.signals ?? processSignals;
   // With stdin on a TTY, the terminal delivers SIGINT to the whole process
   // group — child included — so forwarding it would kill the child twice, and

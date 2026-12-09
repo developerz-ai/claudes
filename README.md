@@ -221,7 +221,10 @@ recognized model cannot be enforced by these settings.
   generated settings pin `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` to
   `""`, and the child environment is stripped of `ANTHROPIC_*`,
   `CLAUDE_CODE_OAUTH_*`, `AWS_BEARER_TOKEN_BEDROCK` and Claude Code's
-  provider switches (`CLAUDE_CODE_USE_BEDROCK` and friends).
+  provider switches (`CLAUDE_CODE_USE_BEDROCK` and friends). The strip is by
+  value too: a variable of any other name whose value carries the profile's
+  key, or an eight-character window of its body, is dropped as well, so a key
+  exported under a private name never reaches the session.
 - It never falls back silently. Before launching, `claudes` checks that the
   router answers; if it does not, the session does not start (exit 69). An
   environment that would reroute the session away from the router is refused
@@ -303,6 +306,7 @@ use.
 | 64   | `CLAUDE_CODE_HOST_AUTH_ENV_VAR` is set to any non-empty value, `0` and `false` included                                   | `claudes: refusing: <name> is set, so this session would not go to the router`                                                                                                                                                                                                                                   |
 | 64   | An unknown `CLAUDE_CODE_USE_*` toggle or `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` is set truthy                             | `claudes: refusing: <name> is set, so this session would not go to the router`                                                                                                                                                                                                                                   |
 | 64   | `BUN_CONFIG_VERBOSE_FETCH` is set truthy                                                                                  | `claudes: refusing: BUN_CONFIG_VERBOSE_FETCH is set, so the router key would be printed`                                                                                                                                                                                                                         |
+| 64   | `claudes profile models` with a truthy `BUN_CONFIG_VERBOSE_FETCH`                                                         | `claudes profile: refusing: BUN_CONFIG_VERBOSE_FETCH is set, so the router key would be printed`                                                                                                                                                                                                                 |
 | 64   | `claudes key` ran at a terminal                                                                                           | `claudes key is for apiKeyHelper only`                                                                                                                                                                                                                                                                           |
 | 64   | `claudes key` got a first argument other than `--profile`                                                                 | `claudes key: unknown argument #1\nusage: claudes key [--profile <name>]`                                                                                                                                                                                                                                        |
 | 69   | The router did not answer the pre-launch check                                                                            | (message above)                                                                                                                                                                                                                                                                                                  |

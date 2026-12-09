@@ -6,6 +6,7 @@ import { type DoctorDeps, runDoctor } from "./commands/doctor";
 import { runKey } from "./commands/key";
 import { runLogin } from "./commands/login";
 import type { StdinLike } from "./commands/login-input";
+import { runProfile } from "./commands/profile";
 import { MISSING_CONFIG_MESSAGE } from "./config/load";
 import { profileFile } from "./config/paths";
 import { writeConfig } from "./config/store";
@@ -236,7 +237,7 @@ function scenarios(): Scenario[] {
       },
     },
     {
-      when: "`BUN_CONFIG_VERBOSE_FETCH`",
+      when: "`BUN_CONFIG_VERBOSE_FETCH` is set truthy",
       run: async (h) => [
         {
           code: await h.drive(["-p", "hi"], {
@@ -247,6 +248,24 @@ function scenarios(): Scenario[] {
           spawned: h.spawnCalls.length > 0,
         },
       ],
+    },
+    {
+      when: "`claudes profile models` with a truthy",
+      run: async (h) => {
+        const err: string[] = [];
+        const code = await runProfile(
+          ["models"],
+          { HOME: h.home, BUN_CONFIG_VERBOSE_FETCH: "1" },
+          () => {
+            throw new Error("readme test: the listing must not print");
+          },
+          (line) => err.push(line),
+          async () => {
+            throw new Error("readme test: the refusal must come before the request");
+          },
+        );
+        return [{ code, text: `${err.join("")}\n`, spawned: h.spawnCalls.length > 0 }];
+      },
     },
     {
       when: "`claudes key` ran at a terminal",

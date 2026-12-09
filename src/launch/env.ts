@@ -1,4 +1,5 @@
 import type { Env } from "../config/paths";
+import { keyFragmentOffset } from "../config/schema";
 import { PROVIDER_SWITCHES } from "./provider-switches";
 
 /**
@@ -35,6 +36,12 @@ export function isStripped(name: string): boolean {
  * everything stripped above. Helper-only credential mode: this function never
  * adds a token — the key travels only through `apiKeyHelper` reading `claudes
  * key`, never through the session env.
+ *
+ * With the loaded profile's key, the strip is by VALUE too: a variable of any
+ * name whose value carries the key, or an eight-character window of its body,
+ * is dropped — a key exported under a private name (`ROUTER_KEY=…`) must not
+ * reach Claude Code and every subprocess it starts. Without a key nothing is
+ * loaded, so the strip stays by name.
  */
 export const WINDOW_MARKER = "CLAUDES_GENERATED_WINDOWS";
 export const WINDOW_VARS = [
@@ -49,11 +56,12 @@ export function inheritedWindow(
   return parentEnv[WINDOW_MARKER]?.split(",").includes(name) ? undefined : parentEnv[name];
 }
 
-export function buildChildEnv(parentEnv: Env): Env {
+export function buildChildEnv(parentEnv: Env, key?: string): Env {
   const child: Env = {};
   for (const [name, value] of Object.entries(parentEnv)) {
     if (
       value === undefined ||
+      (key !== undefined && keyFragmentOffset(value, key) !== undefined) ||
       isStripped(name) ||
       name === WINDOW_MARKER ||
       WINDOW_VARS.some(

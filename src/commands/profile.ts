@@ -4,6 +4,7 @@ import { activeProfileFile, configDir, type Env, profileFile } from "../config/p
 import { writePrivateFile } from "../config/private-file";
 import { activeProfile, profileNames, validProfileName } from "../config/profile";
 import { keyFragmentOffset } from "../config/schema";
+import { isTruthyToggle } from "../launch/provider-switches";
 import { removeProfileSettings } from "../launch/settings-file";
 import { type FetchLike, models } from "../router/client";
 import { scrub } from "../router/errors";
@@ -34,6 +35,15 @@ export async function runProfile(
   }
   try {
     if (command === "models") {
+      // Bun's verbose fetch prints every request — headers included — so the
+      // listing's bearer header would carry the key to stderr. Refused before
+      // the key is read, as login, doctor and a launch refuse it.
+      if (isTruthyToggle(env.BUN_CONFIG_VERBOSE_FETCH)) {
+        return fail(
+          64,
+          "refusing: BUN_CONFIG_VERBOSE_FETCH is set, so the router key would be printed",
+        );
+      }
       const loaded = loadConfig(env, name);
       if (!loaded.ok) return fail(loaded.exitCode, loaded.message);
       const { baseUrl, key } = loaded.config;
