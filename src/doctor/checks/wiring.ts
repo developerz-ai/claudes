@@ -329,7 +329,7 @@ export async function checkWiring(deps: WiringDeps, config: Config): Promise<Che
         fix: "the probe's own arguments were refused by claudes — this is a claudes defect, not a config problem; update claudes and re-run `claudes doctor`",
       };
     } else {
-      const childEnv = buildChildEnv(deps.env);
+      const childEnv = buildChildEnv(deps.env, config.key);
       childEnv.HOME = probeHome;
       delete childEnv.CLAUDE_CONFIG_DIR;
       childEnv.XDG_CONFIG_HOME = probeXdg;

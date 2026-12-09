@@ -14,6 +14,7 @@ import { createServer as httpCreateServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { configDir } from "../../config/paths";
+import { keyFragmentOffset } from "../../config/schema";
 import { buildArgv } from "../../launch/argv";
 import { assertNoKeyFragment } from "../../test-support/redact";
 import { FOREIGN_CREDENTIAL, fakeClaudeProc, KEY, sampleConfig, TIERS } from "../harness";
@@ -173,6 +174,31 @@ describe("checkWiring", () => {
       expect(settings.env.ANTHROPIC_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       expect(settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(TIERS.sonnet);
       assertNoKeyFragment(facts.text, KEY);
+    } finally {
+      cleanup(s);
+    }
+  });
+
+  test("a privately named export of the key never reaches the probe child's env", async () => {
+    const s = scratch();
+    const capturing = fakeClaudeProc();
+    let childEnv: Record<string, string | undefined> = {};
+    const runProc: Parameters<typeof checkWiring>[0]["runProc"] = async (...args) => {
+      childEnv = { ...(args[2].env ?? {}) };
+      return await capturing.runProc(...args);
+    };
+    try {
+      const d = deps(s, runProc);
+      const result = await checkWiring(
+        {
+          ...d,
+          env: { ...d.env, EXPORTED_SECRET: `token ${KEY} end`, KEPT: "yes" },
+        },
+        sampleConfig(),
+      );
+      expect(result.status).toBe("PASS");
+      expect(childEnv.KEPT).toBe("yes");
+      expect(keyFragmentOffset(JSON.stringify(childEnv), KEY)).toBeUndefined();
     } finally {
       cleanup(s);
     }

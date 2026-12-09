@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MISSING_CONFIG_MESSAGE } from "../config/load";
@@ -24,10 +24,14 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function drive(args: readonly string[], fetchImpl?: Parameters<typeof runProfile>[4]) {
+function drive(
+  args: readonly string[],
+  fetchImpl?: Parameters<typeof runProfile>[4],
+  env: Record<string, string> = {},
+) {
   return runProfile(
     args,
-    { HOME: home },
+    { HOME: home, ...env },
     (line) => out.push(line),
     (line) => err.push(line),
     fetchImpl,
@@ -80,5 +84,41 @@ describe("runProfile", () => {
     ).toBe(0);
     expect(out).toEqual(["free", "gpt-6.2-sol"]);
     assertNoKeyFragment([...out, ...err].join("\n"), KEY);
+  });
+
+  test("models refuses a truthy BUN_CONFIG_VERBOSE_FETCH before reading the key or fetching", async () => {
+    writeConfig(profileFile(configDir({ HOME: home }), "default"), {
+      version: 1,
+      baseUrl: ROUTER,
+      key: KEY,
+      tiers: { opus: "gpt-6.2-sol", sonnet: "gpt-6.2-sol", haiku: "free" },
+    });
+    let fetched = false;
+    const fetchImpl = (async () => {
+      fetched = true;
+      return Response.json({ data: [] });
+    }) as Parameters<typeof runProfile>[4];
+    // A config the store refuses to trust: read before the refusal, it would exit 78.
+    const dir = configDir({ HOME: home });
+    chmodSync(join(dir, "config.json"), 0o644);
+    for (const value of ["1", "true", KEY]) {
+      err = [];
+      out = [];
+      expect(await drive(["models"], fetchImpl, { BUN_CONFIG_VERBOSE_FETCH: value })).toBe(64);
+      // Before any equality diff can echo the streams, and per iteration: a
+      // later round must not erase what an earlier one printed.
+      assertNoKeyFragment([...out, ...err].join("\n"), KEY);
+      expect(err).toEqual([
+        "claudes profile: refusing: BUN_CONFIG_VERBOSE_FETCH is set, so the router key would be printed",
+      ]);
+      expect(out).toEqual([]);
+    }
+    expect(fetched).toBe(false);
+    // A falsy value does not block the listing.
+    chmodSync(join(dir, "config.json"), 0o600);
+    for (const value of ["", "0", "false"]) {
+      expect(await drive(["models"], fetchImpl, { BUN_CONFIG_VERBOSE_FETCH: value })).toBe(0);
+    }
+    expect(fetched).toBe(true);
   });
 });

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { keyFragmentOffset, ROUTER_KEY_PREFIX } from "../config/schema";
+import { KEY } from "../test-support/fixtures";
 import { buildChildEnv } from "./env";
 
 /**
@@ -95,6 +97,31 @@ describe("buildChildEnv", () => {
     expect("ANTHROPIC_AUTH_TOKEN" in child).toBe(false);
     expect("ANTHROPIC_API_KEY" in child).toBe(false);
     expect("CLAUDE_CODE_OAUTH_TOKEN" in child).toBe(false);
+  });
+
+  test("drops any name or value carrying the loaded key", () => {
+    const start = ROUTER_KEY_PREFIX.length;
+    const fragment = KEY.slice(start, start + 8);
+    const parent = {
+      ...KEPT,
+      ROUTER_KEY: KEY,
+      CI_SECRET: `token ${fragment} end`,
+      [`NAMED_${fragment}`]: "",
+      KEPT_NAME: "",
+      LOOKS_LIKE_ONE: `${ROUTER_KEY_PREFIX}not-the-key`,
+      UNRELATED: "another-secret",
+    };
+    const child = buildChildEnv(parent, KEY);
+    expect(child).toEqual({
+      ...KEPT,
+      KEPT_NAME: "",
+      LOOKS_LIKE_ONE: parent.LOOKS_LIKE_ONE,
+      UNRELATED: "another-secret",
+    });
+    expect(keyFragmentOffset(JSON.stringify(child), KEY)).toBeUndefined();
+    // The parent is not mutated, and without a loaded key the filter is by name only.
+    expect(parent.ROUTER_KEY).toBe(KEY);
+    expect(buildChildEnv(parent).ROUTER_KEY).toBe(KEY);
   });
 
   test("drops undefined entries instead of passing them on", () => {

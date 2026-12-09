@@ -35,7 +35,7 @@ const rows = readmeRefusalRows();
 describe("README refusals table", () => {
   test("the table parses the documented exit codes", () => {
     expect(rows.map((row) => row.exit)).toEqual([
-      64, 64, 127, 64, 64, 64, 64, 64, 64, 64, 64, 69, 69, 69, 77, 78, 127, 1, 64, 64,
+      64, 64, 127, 64, 64, 64, 64, 64, 64, 64, 64, 64, 69, 69, 69, 77, 78, 127, 1, 64, 64,
     ]);
   });
 

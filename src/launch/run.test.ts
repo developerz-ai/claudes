@@ -14,6 +14,7 @@ import {
 import { join } from "node:path";
 import { MISSING_CONFIG_MESSAGE } from "../config/load";
 import { configFile } from "../config/paths";
+import { keyFragmentOffset } from "../config/schema";
 import { writeConfig } from "../config/store";
 import { assertNoKeyFragment } from "../test-support/redact";
 import { CLAUDE_INSTALL_HINT, CLAUDE_NOT_FOUND_MESSAGE } from "./run";
@@ -270,6 +271,16 @@ describe("run: verbose-fetch gate", () => {
     assertNoKeyFragment(errText(), KEY);
   });
 
+  test("a value carrying the loaded key under any other name never reaches the child env", async () => {
+    const code = await h.drive(["-p", "hi"], {
+      env: { HOME: h.home, PATH: h.binDir, EXPORTED_SECRET: `token ${KEY} end`, KEPT: "yes" },
+      spawnScript: (child) => child.emit("exit", 0, null),
+    });
+    expect(code).toBe(0);
+    const env = h.spawnCalls.at(-1)?.env ?? {};
+    expect(env.KEPT).toBe("yes");
+    expect(keyFragmentOffset(JSON.stringify(env), KEY)).toBeUndefined();
+  });
   test("BUN_CONFIG_VERBOSE_FETCH falsy does not block launch", async () => {
     for (const value of ["", "0", "false"]) {
       const code = await h.drive(["-p", "hi"], {
