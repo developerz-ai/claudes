@@ -278,7 +278,7 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
     expectNoKeyMaterial(res.stdout);
   });
 
-  test("statusline renders a payload with no config, and refuses --help", () => {
+  test("statusline checks its profile, bounds real stdin, and refuses --help", () => {
     const run = (args: readonly string[], input: string): ChildRun => {
       const res = spawnSync(process.execPath, [MAIN, ...args], {
         env: childEnv,
@@ -296,11 +296,35 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
       effort: { level: "medium" },
       context_window: {
         used_percentage: 21.4,
-        total_input_tokens: 48_200,
+        total_input_tokens: 900_000,
+        current_usage: {
+          input_tokens: 200,
+          cache_creation_input_tokens: 8000,
+          cache_read_input_tokens: 40_000,
+        },
         context_window_size: 1_000_000,
       },
     });
+    const missing = run(["statusline", "--profile", "work"], payload);
+    assertNoKeyFragment(missing.stdout + missing.stderr, KEY);
+    expect(missing).toEqual({ status: 0, stdout: "", stderr: "" });
+    writeConfig(profileFile(configDir(childEnv), "work"), {
+      version: 1,
+      baseUrl: "https://work.invalid",
+      key: KEY,
+      tiers: { opus: "claude-opus-4-6", sonnet: "claude-sonnet-4-6", haiku: "claude-haiku-4-5" },
+    });
+    for (const input of [
+      JSON.stringify({ model: { id: "glm-5.4" }, padding: "x".repeat(65_536) }),
+      JSON.stringify({ model: { id: KEY } }),
+      JSON.stringify({ model: { id: `model-${KEY.slice(-12)}` } }),
+    ]) {
+      const silent = run(["statusline", "--profile", "work"], input);
+      assertNoKeyFragment(silent.stdout + silent.stderr, KEY);
+      expect(silent).toEqual({ status: 0, stdout: "", stderr: "" });
+    }
     const ok = run(["statusline", "--profile", "work"], payload);
+    assertNoKeyFragment(ok.stdout + ok.stderr, KEY);
     expect(ok.status).toBe(0);
     expect(ok.stdout).toBe(
       "[work] · glm-5.4 · effort:medium · \x1b[32m▓▓░░░░░░░░\x1b[0m 21% 48.2k/1M\n",
@@ -317,6 +341,58 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
     expect(refused.stdout).toBe("");
     expectNoKeyMaterial(refused.stderr);
   });
+
+  test("built Node statusline exits even while its real stdin pipe stays open", async () => {
+    const root = join(import.meta.dir, "..");
+    const built = spawnSync(process.execPath, [join(root, "scripts/build.ts")], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: SPAWN_TEST_TIMEOUT_MS,
+    });
+    if (built.error !== undefined) throw built.error;
+    expect(built.status).toBe(0);
+    const node = Bun.which("node");
+    if (node === null) throw new Error("Node is required for the built CLI regression");
+    writeConfig(profileFile(configDir(childEnv), "work"), {
+      version: 1,
+      baseUrl: "https://work.invalid",
+      key: KEY,
+      tiers: { opus: "claude-opus-4-6", sonnet: "claude-sonnet-4-6", haiku: "claude-haiku-4-5" },
+    });
+    const child = spawn(node, [join(root, "dist/claudes.js"), "statusline", "--profile", "work"], {
+      env: childEnv,
+      cwd: scratch,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (bytes) => {
+      out += bytes.toString();
+    });
+    child.stderr.on("data", (bytes) => {
+      err += bytes.toString();
+    });
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      child.kill("SIGKILL");
+    }, 10_000);
+    try {
+      const status = await new Promise<number | null>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", resolve);
+      });
+      assertNoKeyFragment(out + err, KEY);
+      expect(expired).toBe(false);
+      expect(status).toBe(0);
+      expect(out).toBe("");
+      expect(err).toBe("");
+    } finally {
+      clearTimeout(timer);
+      child.stdin.destroy();
+      if (child.exitCode === null) child.kill("SIGKILL");
+    }
+  }, 15_000);
 
   test("key --help: the key command refuses the argument, exit 64", () => {
     // The key command takes no arguments, so --help is not a help request:

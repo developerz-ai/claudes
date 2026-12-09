@@ -31,17 +31,13 @@ function resolveModel(name: string, catalog: Catalog): string | undefined {
 }
 
 /**
- * Claude Code's own user settings file (`~/.claude/settings.json`, or the
- * one under CLAUDE_CONFIG_DIR), parsed; undefined when there is none, when it
- * is not a small regular file, or when it does not parse.
+ * A small JSON file, parsed; undefined when there is none, when it is not a
+ * small regular file, or when it does not parse.
  */
-function userSettings(env: Env): unknown {
-  const root =
-    env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
-  if (root === undefined) return undefined;
+function readJsonFile(path: string): unknown {
   let fd: number | undefined;
   try {
-    fd = openSync(join(root, "settings.json"), constants.O_RDONLY | constants.O_NONBLOCK);
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
     const info = fstatSync(fd);
     if (!info.isFile() || info.size > 2 ** 20) return undefined;
     const bytes = Buffer.alloc(info.size + 1);
@@ -60,19 +56,43 @@ function userSettings(env: Env): unknown {
   }
 }
 
+/** Claude Code's own user settings file (`~/.claude/settings.json`, or the one under CLAUDE_CONFIG_DIR). */
+function userSettings(env: Env): unknown {
+  const root =
+    env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
+  return root === undefined ? undefined : readJsonFile(join(root, "settings.json"));
+}
+
 export function readSavedModel(env: Env): string | undefined {
   const value = (userSettings(env) as { model?: unknown } | null)?.model;
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+/** Whether a `statusLine` value configures a command Claude Code can run. */
+function isStatusLine(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const line = value as { type?: unknown; command?: unknown };
+  return line.type === "command" && typeof line.command === "string" && line.command.trim() !== "";
+}
+
 /**
- * Whether the developer's own user settings already install a status line.
- * claudes' generated settings outrank user settings, so claudes writes its
- * status line only for a user who has none of their own.
+ * Whether the developer's own settings already install a status line. The
+ * generated settings outrank every settings file Claude Code reads on its
+ * own — the user's, and the project's shared and local ones in the launch
+ * directory — so claudes writes its status line only where none of them
+ * has one. A value that configures nothing (`false`, `null`, `[]`) does not
+ * count.
  */
-export function savedStatusLine(env: Env): boolean {
-  const value = (userSettings(env) as { statusLine?: unknown } | null)?.statusLine;
-  return typeof value === "object" ? value !== null : value === true;
+export function savedStatusLine(env: Env, cwd = process.cwd()): boolean {
+  const project = `${cwd}/.claude`;
+  const files = [join(project, "settings.local.json"), join(project, "settings.json")];
+  const root =
+    env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
+  if (root !== undefined) files.push(join(root, "settings.json"));
+  return files.some(
+    (path) =>
+      isStatusLine((readJsonFile(path) as { statusLine?: unknown } | null)?.statusLine) === true,
+  );
 }
 
 export function explicitModel(args: readonly string[]): string | undefined {

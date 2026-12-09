@@ -68,16 +68,57 @@ test("reads the configured user settings without writing them", () => {
     writeFileSync(path, '{"model":"provider/custom"}');
     expect(readSavedModel(env)).toBe("provider/custom");
     expect(savedStatusLine(env)).toBe(false);
-    // A status line of the developer's own, in either shape Claude Code accepts.
+    // A status-line command of the developer's own.
     writeFileSync(path, '{"statusLine":{"type":"command","command":"~/.claude/mine.sh"}}');
     expect(savedStatusLine(env)).toBe(true);
-    writeFileSync(path, '{"statusLine":true}');
-    expect(savedStatusLine(env)).toBe(true);
-    // Turned off, null, malformed or unreadable: nothing of theirs to keep.
-    for (const text of ['{"statusLine":false}', '{"statusLine":null}', "broken JSON"]) {
+    // Invalid shapes do not install a command.
+    for (const text of [
+      '{"statusLine":true}',
+      '{"statusLine":{"type":"command"}}',
+      '{"statusLine":{"type":"command","command":" "}}',
+      '{"statusLine":{"type":"other","command":"foo"}}',
+      '{"statusLine":false}',
+      '{"statusLine":null}',
+      '{"statusLine":[]}',
+      "broken JSON",
+    ]) {
       writeFileSync(path, text);
       expect(savedStatusLine(env)).toBe(false);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a status line in the launch directory's project settings is kept too", () => {
+  const dir = mkdtempSync(join(tmpdir(), "claudes-project-"));
+  try {
+    const env = { CLAUDE_CONFIG_DIR: join(dir, "user"), HOME: "/missing" };
+    const local = join(dir, "project", ".claude");
+    mkdirSync(local, { recursive: true });
+    expect(savedStatusLine(env, join(dir, "project"))).toBe(false);
+    writeFileSync(
+      join(local, "settings.local.json"),
+      '{"statusLine":{"type":"command","command":"~/mine.sh"}}',
+    );
+    expect(savedStatusLine(env, join(dir, "project"))).toBe(true);
+    // Shared project settings count too, independently of local settings.
+    rmSync(join(local, "settings.local.json"));
+    writeFileSync(
+      join(local, "settings.json"),
+      '{"statusLine":{"type":"command","command":"~/shared.sh"}}',
+    );
+    expect(savedStatusLine(env, join(dir, "project"))).toBe(true);
+    rmSync(join(local, "settings.json"));
+    // The user's file is consulted last, but it counts the same.
+    mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+    writeFileSync(
+      join(env.CLAUDE_CONFIG_DIR, "settings.json"),
+      '{"statusLine":{"type":"command","command":"~/mine.sh"}}',
+    );
+    expect(savedStatusLine(env, join(dir, "project"))).toBe(true);
+    // A status line in an unrelated directory's project is not this session's.
+    expect(savedStatusLine({ HOME: "/missing" }, join(dir, "elsewhere"))).toBe(false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

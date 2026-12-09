@@ -1,4 +1,7 @@
+import { loadConfig } from "../config/load";
+import type { Env } from "../config/paths";
 import { DEFAULT_PROFILE, validProfileName } from "../config/profile";
+import { keyFragmentOffset, ROUTER_KEY_PREFIX } from "../config/schema";
 
 const USAGE = "usage: claudes statusline [--profile <name>]";
 
@@ -58,7 +61,8 @@ export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): s
   if (profile !== DEFAULT_PROFILE && validProfileName(profile)) segments.push(`[${profile}]`);
   const root = record(payload);
   const model = record(root.model).id;
-  if (typeof model === "string" && PRINTABLE_ID.test(model)) segments.push(model);
+  if (typeof model === "string" && PRINTABLE_ID.test(model) && !model.includes(ROUTER_KEY_PREFIX))
+    segments.push(model);
   const effort = record(root.effort).level;
   if (typeof effort === "string" && (EFFORT_LEVELS as readonly string[]).includes(effort)) {
     segments.push(`effort:${effort}`);
@@ -70,10 +74,20 @@ export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): s
     const clamped = Math.min(100, Math.max(0, used));
     const filled = Math.round((clamped / 100) * BAR_CELLS);
     const bar = `${"▓".repeat(filled)}${"░".repeat(BAR_CELLS - filled)}`;
-    const tokens = finite(context.total_input_tokens);
+    const usage = record(context.current_usage);
+    const counts = [
+      usage.input_tokens,
+      usage.cache_creation_input_tokens,
+      usage.cache_read_input_tokens,
+    ];
+    const tokens = counts.every(
+      (value) => typeof value === "number" && Number.isFinite(value) && value >= 0,
+    )
+      ? (counts as number[]).reduce((sum, value) => sum + value, 0)
+      : undefined;
     const size = finite(context.context_window_size);
     const detail =
-      tokens !== undefined && size !== undefined && size > 0
+      tokens !== undefined && Number.isFinite(tokens) && size !== undefined && size > 0
         ? ` ${tokenLabel(tokens)}/${tokenLabel(size)}`
         : "";
     segments.push(`${barColor(clamped)}${bar}${RESET} ${Math.round(clamped)}%${detail}`);
@@ -82,6 +96,12 @@ export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): s
 }
 
 export interface StatuslineDeps {
+  /**
+   * The selected profile's key, or undefined when its config cannot be
+   * loaded. The key is read for one reason: to check the line this command
+   * is about to print. It never leaves the process.
+   */
+  readonly key: (profile: string) => string | undefined;
   /** The payload from stdin, or undefined when it could not be read whole within the size cap. */
   readonly read: () => Promise<string | undefined>;
   readonly stdout: (text: string) => void;
@@ -91,11 +111,15 @@ export interface StatuslineDeps {
 /**
  * `claudes statusline`: the command the generated settings install as
  * Claude Code's status line. It reads Claude Code's JSON from stdin and
- * prints one line. It never reads the config, so it never touches the
- * router key. Only `--profile <name>` is accepted; anything else is a usage
- * refusal (exit 64) with no line, like `claudes key`. For a payload it
- * always exits 0: unreadable or malformed input prints nothing instead of
- * failing, since Claude Code would blank the bar on a non-zero exit anyway.
+ * prints one line. Only `--profile <name>` is accepted; anything else is a
+ * usage refusal (exit 64) with no line, like `claudes key`.
+ *
+ * For a payload it always exits 0 — Claude Code blanks the bar on a non-zero
+ * exit — and prints nothing when there is no line to print: no readable
+ * config, an unreadable or malformed payload, an empty render. The payload
+ * is Claude Code's, but its strings are not trusted as output: the line is
+ * written only when it carries no window of the profile's key, the rule
+ * every other output path in claudes follows.
  */
 export async function runStatusline(
   argv: readonly string[],
@@ -114,12 +138,18 @@ export async function runStatusline(
     }
     profile = name as string;
   }
-  let payload: unknown;
+  // A config that does not load gives no key to check the line against, and
+  // the session cannot fetch the key either: nothing to print.
   try {
+    const key = deps.key(profile);
+    if (key === undefined) return 0;
     const text = await readWithin(deps);
-    payload = text === undefined ? undefined : JSON.parse(text);
+    if (text === undefined) return 0;
+    const payload: unknown = JSON.parse(text);
+    const id = record(record(payload).model).id;
+    if (typeof id === "string" && id.includes(ROUTER_KEY_PREFIX)) return 0;
     const line = renderStatusLine(payload, profile);
-    if (line !== "") deps.stdout(`${line}\n`);
+    if (line !== "" && keyFragmentOffset(line, key) === undefined) deps.stdout(`${line}\n`);
   } catch {
     // Nothing usable came in, or stdout went away with the session: no line to print.
   }
@@ -158,8 +188,12 @@ async function readStdin(): Promise<string | undefined> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export function realStatuslineDeps(): StatuslineDeps {
+export function realStatuslineDeps(env: Env = process.env): StatuslineDeps {
   return {
+    key: (profile) => {
+      const loaded = loadConfig(env, profile);
+      return loaded.ok ? loaded.config.key : undefined;
+    },
     read: readStdin,
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),

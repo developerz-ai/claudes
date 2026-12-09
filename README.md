@@ -138,13 +138,16 @@ exit 64.
 Every routed session gets a status line from claudes: the router profile (when
 it is not `default`), the model id, the session's effort level, a fast-mode
 marker, and a bar of the context in use as a percentage of the auto-compact
-window, with the tokens behind it — for example
+window, with the latest input and cache tokens over the model's full window — for example
 `[work] · glm-5.4 · effort:medium · ▓▓░░░░░░░░ 21% 48.2k/1M`. It is the
 `statusLine` entry of the generated settings. Each refresh runs
 `claudes statusline --profile <name>`, which reads Claude Code's status-line
-JSON from stdin and never reads the config, so it never touches the key. A
-status line of your own in `~/.claude/settings.json` is left in place
-instead. Claude Code runs no status line in `-p` runs, and none until you
+JSON from stdin. It reads the selected profile's private config only to reject
+output containing key fragments; the key is never printed. Missing or unreadable
+config, malformed or oversized input, and a two-second stdin timeout produce no line.
+A status-line command of your own in `~/.claude/settings.json` (or
+`CLAUDE_CONFIG_DIR`) or the launch directory's `.claude/settings.json` or
+`.claude/settings.local.json` is left in place instead. Claude Code runs no status line in `-p` runs, and none until you
 have accepted the workspace trust dialog.
 
 ### Router profiles

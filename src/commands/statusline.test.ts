@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ROUTER_KEY_PREFIX } from "../config/schema";
 import { KEY } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
 import { BAR_CELLS, MAX_INPUT_BYTES, renderStatusLine, runStatusline } from "./statusline";
@@ -6,7 +7,12 @@ import { BAR_CELLS, MAX_INPUT_BYTES, renderStatusLine, runStatusline } from "./s
 const FULL = {
   model: { id: "glm-5.4", display_name: "GLM 5.4" },
   context_window: {
-    total_input_tokens: 48_200,
+    total_input_tokens: 900_000,
+    current_usage: {
+      input_tokens: 200,
+      cache_creation_input_tokens: 8000,
+      cache_read_input_tokens: 40_000,
+    },
     context_window_size: 1_000_000,
     used_percentage: 21.4,
   },
@@ -83,12 +89,23 @@ describe("renderStatusLine", () => {
   test("tokens are shown over the window only when both are usable", () => {
     const line = (context: Record<string, unknown>): string =>
       renderStatusLine({ context_window: { used_percentage: 10, ...context } });
-    expect(line({ total_input_tokens: 999, context_window_size: 200_000 })).toContain(" 999/200k");
-    expect(line({ total_input_tokens: 1500, context_window_size: 200_000 })).toContain("1.5k/200k");
-    expect(line({ total_input_tokens: 1_250_000, context_window_size: 2_000_000 })).toContain(
-      "1.3M/2M",
-    );
-    expect(line({ total_input_tokens: 10, context_window_size: 0 })).toMatch(/10%$/);
+    const usage = (input: number, size = 200_000) => ({
+      current_usage: {
+        input_tokens: input,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+      context_window_size: size,
+    });
+    expect(line(usage(999))).toContain(" 999/200k");
+    expect(line(usage(1500))).toContain("1.5k/200k");
+    expect(line(usage(1_250_000, 2_000_000))).toContain("1.3M/2M");
+    expect(line(usage(10, 0))).toMatch(/10%$/);
+    expect(line({ total_input_tokens: 999_999, context_window_size: 200_000 })).toMatch(/10%$/);
+    for (const input of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(line(usage(input))).toMatch(/10%$/);
+    }
+    expect(line({ current_usage: null, context_window_size: 200_000 })).toMatch(/10%$/);
     expect(line({ context_window_size: 200_000 })).toMatch(/10%$/);
   });
 });
@@ -98,6 +115,7 @@ describe("runStatusline", () => {
     const out: string[] = [];
     const err: string[] = [];
     const promise = runStatusline(argv, {
+      key: () => KEY,
       read,
       stdout: (t) => out.push(t),
       stderr: (t) => err.push(t),
@@ -111,6 +129,7 @@ describe("runStatusline", () => {
     const out: string[] = [];
     const err: string[] = [];
     const code = await runStatusline(["--profile", "work"], {
+      key: () => KEY,
       read: async () => JSON.stringify(FULL),
       stdout: (text) => out.push(text),
       stderr: (text) => err.push(text),
@@ -127,6 +146,7 @@ describe("runStatusline", () => {
       const out: string[] = [];
       const err: string[] = [];
       const code = await runStatusline([], {
+        key: () => KEY,
         read: async () => text,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
@@ -139,6 +159,7 @@ describe("runStatusline", () => {
 
   test("a throwing read or a gone stdout is not an error", async () => {
     const code = await runStatusline([], {
+      key: () => KEY,
       read: async () => {
         throw new Error("EPIPE");
       },
@@ -148,6 +169,7 @@ describe("runStatusline", () => {
       stderr: () => {},
     });
     const closed = await runStatusline([], {
+      key: () => KEY,
       read: async () => JSON.stringify(FULL),
       stdout: () => {
         throw new Error("write EPIPE");
@@ -179,6 +201,7 @@ describe("runStatusline", () => {
       const out: string[] = [];
       const err: string[] = [];
       const code = await runStatusline(argv, {
+        key: () => KEY,
         read,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
@@ -194,6 +217,53 @@ describe("runStatusline", () => {
   test("a payload that never arrives gives up without a line", async () => {
     const { promise, out } = drive([], () => new Promise<string | undefined>(() => {}), true);
     expect(await promise).toBe(0);
+    expect(out).toEqual([]);
+  }, 5000);
+});
+
+describe("runStatusline: what never prints", () => {
+  async function run(
+    argv: readonly string[],
+    deps: Partial<Parameters<typeof runStatusline>[1]>,
+  ): Promise<{ code: number; out: string[]; err: string[] }> {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runStatusline(argv, {
+      key: () => KEY,
+      stdout: (text) => out.push(text),
+      stderr: (text) => err.push(text),
+      read: async () => {
+        throw new Error("must not read");
+      },
+      ...deps,
+    });
+    return { code, out, err };
+  }
+
+  test("a profile key-shaped model id on stdin is never printed", async () => {
+    const start = ROUTER_KEY_PREFIX.length;
+    for (const id of [
+      KEY,
+      `${ROUTER_KEY_PREFIX}${"x".repeat(8)}`,
+      `model-${KEY.slice(start, start + 20)}`,
+    ]) {
+      const { code, out } = await run([], { read: async () => JSON.stringify({ model: { id } }) });
+      assertNoKeyFragment(out.join(""), KEY);
+      expect(code).toBe(0);
+      expect(out).toEqual([]);
+    }
+  });
+
+  test("a config that does not load prints nothing and reads nothing", async () => {
+    const { code, out, err } = await run(["--profile", "work"], { key: () => undefined });
+    expect([code, out, err]).toEqual([0, [], []]);
+  });
+
+  test("a payload that never arrives prints nothing, profile or not", async () => {
+    const { code, out } = await run(["--profile", "work"], {
+      read: () => new Promise<string | undefined>(() => {}),
+    });
+    expect(code).toBe(0);
     expect(out).toEqual([]);
   }, 5000);
 });
