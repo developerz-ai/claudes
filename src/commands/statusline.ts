@@ -58,7 +58,6 @@ export function tokenLabel(tokens: number): string {
  */
 export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): string {
   const segments: string[] = [];
-  if (profile !== DEFAULT_PROFILE && validProfileName(profile)) segments.push(`[${profile}]`);
   const root = record(payload);
   const model = record(root.model).id;
   if (typeof model === "string" && PRINTABLE_ID.test(model) && !model.includes(ROUTER_KEY_PREFIX))
@@ -91,6 +90,9 @@ export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): s
         ? ` ${tokenLabel(tokens)}/${tokenLabel(size)}`
         : "";
     segments.push(`${barColor(clamped)}${bar}${RESET} ${Math.round(clamped)}%${detail}`);
+  }
+  if (segments.length > 0 && profile !== DEFAULT_PROFILE && validProfileName(profile)) {
+    segments.unshift(`[${profile}]`);
   }
   return segments.join(" · ");
 }

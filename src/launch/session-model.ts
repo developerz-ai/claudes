@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Env } from "../config/paths";
 import type { Config } from "../config/schema";
 import { type ModelFamily, parseTierId } from "../tiers";
+import { optionValue } from "./argv";
 import type { Catalog } from "./catalog";
 import { inheritedWindow, WINDOW_MARKER, WINDOW_VARS } from "./env";
 
@@ -72,7 +73,12 @@ export function readSavedModel(env: Env): string | undefined {
 function isStatusLine(value: unknown): boolean {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const line = value as { type?: unknown; command?: unknown };
-  return line.type === "command" && typeof line.command === "string" && line.command.trim() !== "";
+  return (
+    line.type === "command" &&
+    typeof line.command === "string" &&
+    line.command.trim() !== "" &&
+    !line.command.includes("\0")
+  );
 }
 
 /**
@@ -83,12 +89,21 @@ function isStatusLine(value: unknown): boolean {
  * has one. A value that configures nothing (`false`, `null`, `[]`) does not
  * count.
  */
-export function savedStatusLine(env: Env, cwd = process.cwd()): boolean {
-  const project = `${cwd}/.claude`;
-  const files = [join(project, "settings.local.json"), join(project, "settings.json")];
+export function savedStatusLine(
+  env: Env,
+  cwd = process.cwd(),
+  args: readonly string[] = [],
+): boolean {
+  const sources = new Set(
+    (optionValue(args, "--setting-sources") ?? "user,project,local").split(","),
+  );
+  const project = join(cwd, ".claude");
+  const files: string[] = [];
+  if (sources.has("local")) files.push(join(project, "settings.local.json"));
+  if (sources.has("project")) files.push(join(project, "settings.json"));
   const root =
     env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
-  if (root !== undefined) files.push(join(root, "settings.json"));
+  if (sources.has("user") && root !== undefined) files.push(join(root, "settings.json"));
   return files.some(
     (path) =>
       isStatusLine((readJsonFile(path) as { statusLine?: unknown } | null)?.statusLine) === true,
@@ -96,15 +111,7 @@ export function savedStatusLine(env: Env, cwd = process.cwd()): boolean {
 }
 
 export function explicitModel(args: readonly string[]): string | undefined {
-  let model: string | undefined;
-  for (const [index, arg] of args.entries()) {
-    if (arg === "--") break;
-    if (arg === "--model") {
-      const value = args[index + 1];
-      if (value !== undefined && !value.startsWith("--")) model = value;
-    } else if (arg.startsWith("--model=")) model = arg.slice(8);
-  }
-  return model;
+  return optionValue(args, "--model");
 }
 
 export interface SessionModel {

@@ -255,8 +255,25 @@ describe("runStatusline: what never prints", () => {
   });
 
   test("a config that does not load prints nothing and reads nothing", async () => {
-    const { code, out, err } = await run(["--profile", "work"], { key: () => undefined });
+    let reads = 0;
+    const { code, out, err } = await run(["--profile", "work"], {
+      key: () => undefined,
+      read: async () => {
+        reads++;
+        return "{}";
+      },
+    });
+    expect(reads).toBe(0);
     expect([code, out, err]).toEqual([0, [], []]);
+  });
+
+  test("unfamiliar payloads do not print a profile badge alone", async () => {
+    for (const payload of [null, [], "text", 7, {}]) {
+      const { code, out } = await run(["--profile", "work"], {
+        read: async () => JSON.stringify(payload),
+      });
+      expect([code, out]).toEqual([0, []]);
+    }
   });
 
   test("a payload that never arrives prints nothing, profile or not", async () => {

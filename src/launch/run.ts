@@ -207,7 +207,7 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
     model,
     bypassPermissions: !restrictedSession(userArgs),
     routerVersion: probe.routerVersion,
-    statusLine: !savedStatusLine(deps.env),
+    statusLine: !savedStatusLine(deps.env, process.cwd(), userArgs),
   });
   const payload = `${JSON.stringify(settings, null, 2)}\n`;
   if (keyFragmentOffset(payload, config.key) !== undefined) {

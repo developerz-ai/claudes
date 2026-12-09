@@ -147,7 +147,7 @@ output containing key fragments; the key is never printed. Missing or unreadable
 config, malformed or oversized input, and a two-second stdin timeout produce no line.
 A status-line command of your own in `~/.claude/settings.json` (or
 `CLAUDE_CONFIG_DIR`) or the launch directory's `.claude/settings.json` or
-`.claude/settings.local.json` is left in place instead. Claude Code runs no status line in `-p` runs, and none until you
+`.claude/settings.local.json` is left in place instead, when that settings source is enabled. Claude Code runs no status line in `-p` runs, and none until you
 have accepted the workspace trust dialog.
 
 ### Router profiles

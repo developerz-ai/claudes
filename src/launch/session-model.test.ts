@@ -76,6 +76,7 @@ test("reads the configured user settings without writing them", () => {
       '{"statusLine":true}',
       '{"statusLine":{"type":"command"}}',
       '{"statusLine":{"type":"command","command":" "}}',
+      JSON.stringify({ statusLine: { type: "command", command: "\0" } }),
       '{"statusLine":{"type":"other","command":"foo"}}',
       '{"statusLine":false}',
       '{"statusLine":null}',
@@ -109,6 +110,12 @@ test("a status line in the launch directory's project settings is kept too", () 
       '{"statusLine":{"type":"command","command":"~/shared.sh"}}',
     );
     expect(savedStatusLine(env, join(dir, "project"))).toBe(true);
+    expect(savedStatusLine(env, join(dir, "project"), ["--setting-sources", "user"])).toBe(false);
+    expect(savedStatusLine(env, join(dir, "project"), ["--setting-sources=project"])).toBe(true);
+    expect(savedStatusLine(env, join(dir, "project"), ["--setting-sources", ""])).toBe(false);
+    expect(
+      savedStatusLine(env, join(dir, "project"), ["--system-prompt", "--setting-sources=user"]),
+    ).toBe(true);
     rmSync(join(local, "settings.json"));
     // The user's file is consulted last, but it counts the same.
     mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });

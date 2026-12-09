@@ -332,7 +332,7 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
     expect(ok.stderr).toBe("");
     expectNoKeyMaterial(ok.stdout + ok.stderr);
     // Claude Code blanks the bar on a non-zero exit: unusable input is silence, not failure.
-    const silent = run(["statusline"], "not json");
+    const silent = run(["statusline", "--profile", "work"], "not json");
     expect(silent.status).toBe(0);
     expect(silent.stdout).toBe("");
     expect(silent.stderr).toBe("");
