@@ -53,7 +53,24 @@ test("the generated settings default every custom catalog model to medium, not j
     join(h.home, ".claude/settings.json"),
     JSON.stringify({ modelSettings: { [ids[0] ?? ""]: { effortLevel: "high" } } }),
   );
-  expect((await launch()).modelSettings?.[ids[0] ?? ""]).toBeUndefined();
+  expect((await launch()).modelSettings).toEqual(
+    Object.fromEntries(ids.slice(1).map((id) => [id, { effortLevel: "medium" }])),
+  );
+});
+
+test("stored custom tiers retain medium defaults when model listing fails", async () => {
+  const id = "provider/stored";
+  writeConfig(configFile(h.dir), sampleConfig({ tiers: { opus: id, sonnet: id, haiku: id } }));
+  const code = await h.drive(["-p", "hi"], {
+    fetch: async (url) => routerResponse(url, { modelsStatus: 503 }),
+    spawnScript: (child) => child.emit("exit", 0, null),
+  });
+  const text = readFileSync(launchSettings(), "utf8");
+  assertNoKeyFragment(text + h.err.join(""), KEY);
+  expect(code).toBe(0);
+  expect((JSON.parse(text) as { modelSettings?: unknown }).modelSettings).toEqual({
+    [id]: { effortLevel: "medium" },
+  });
 });
 
 let h: Harness;

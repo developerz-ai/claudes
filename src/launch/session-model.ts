@@ -1,4 +1,4 @@
-import { closeSync, constants, existsSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Env } from "../config/paths";
 import type { Config } from "../config/schema";
@@ -96,6 +96,16 @@ function settingsPaths(env: Env, cwd: string, args: readonly string[]): string[]
   return files;
 }
 
+/** Non-files cannot hold settings; unknown access failures must not authorize an override. */
+function mayContainSettings(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
+}
+
 /** Preserve an enabled custom callback, including settings too large or unreadable to inspect. */
 export function savedStatusLine(
   env: Env,
@@ -104,7 +114,7 @@ export function savedStatusLine(
 ): boolean {
   return settingsPaths(env, cwd, args).some((path) => {
     const saved = readJsonFile(path);
-    return saved === undefined ? existsSync(path) : isStatusLine(record(saved).statusLine);
+    return saved === undefined ? mayContainSettings(path) : isStatusLine(record(saved).statusLine);
   });
 }
 
@@ -125,7 +135,7 @@ export function modelEffortDefaults(
   const settings: Record<string, unknown>[] = [];
   for (const path of settingsPaths(env, cwd, args)) {
     const saved = readJsonFile(path);
-    if (saved === undefined && existsSync(path)) return {};
+    if (saved === undefined && mayContainSettings(path)) return {};
     const value = record(saved);
     // Generated settings outrank these: never replace an existing top-level choice.
     if (value.effortLevel !== undefined || record(value.env).CLAUDE_CODE_EFFORT_LEVEL !== undefined)

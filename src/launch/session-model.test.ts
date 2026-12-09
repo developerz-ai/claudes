@@ -34,6 +34,13 @@ test("custom model effort defaults cover the roster but preserve explicit choice
     }
     mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
     const user = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+    mkdirSync(user);
+    expect(defaults()).toEqual({
+      "glm-5.4": { effortLevel: "medium" },
+      "provider/cheap": { effortLevel: "medium" },
+    });
+    expect(savedStatusLine(env, dir)).toBe(false);
+    rmSync(user, { recursive: true });
     writeFileSync(user, JSON.stringify({ modelSettings: { "glm-5.4": { effortLevel: "xhigh" } } }));
     expect(defaults()).toEqual({ "provider/cheap": { effortLevel: "medium" } });
     writeFileSync(user, JSON.stringify({ effortLevel: "high" }));
