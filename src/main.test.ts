@@ -118,7 +118,7 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
     expect(runMain(["profile", "remove", "work"]).status).toBe(75);
     expect(existsSync(profileFile(dir, "work"))).toBe(true);
     rmdirSync(lock);
-    expect(runMain(["profile", "use", "work"]).status).toBe(0);
+    expect(runMain(["use", "work"]).status).toBe(0);
     const listed = runMain(["profile", "list"]);
     expect(listed.status).toBe(0);
     expect(listed.stdout).toContain("* work https://work.invalid");

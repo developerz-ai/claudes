@@ -5,16 +5,18 @@ import { writePrivateFile } from "../config/private-file";
 import { activeProfile, profileNames, validProfileName } from "../config/profile";
 import { keyFragmentOffset } from "../config/schema";
 import { removeProfileSettings } from "../launch/settings-file";
+import { type FetchLike, models } from "../router/client";
 import { scrub } from "../router/errors";
 
-const USAGE = "usage: claudes profile list | use <name> | remove <name>";
+const USAGE = "usage: claudes profile list | models [<name>] | use <name> | remove <name>";
 
-export function runProfile(
+export async function runProfile(
   args: readonly string[],
   env: Env,
   out: (line: string) => void,
   err: (line: string) => void,
-): number {
+  fetchImpl: FetchLike = fetch,
+): Promise<number> {
   const [command, name] = args;
   const fail = (code: number, message: string): number => {
     err(`claudes profile: ${scrub(message)}`);
@@ -22,11 +24,28 @@ export function runProfile(
   };
   if (
     !(command === "list" && args.length === 1) &&
+    !(
+      command === "models" &&
+      (args.length === 1 || (args.length === 2 && validProfileName(name)))
+    ) &&
     !((command === "use" || command === "remove") && args.length === 2 && validProfileName(name))
   ) {
     return fail(64, `invalid profile command or name\n${USAGE}`);
   }
   try {
+    if (command === "models") {
+      const loaded = loadConfig(env, name);
+      if (!loaded.ok) return fail(loaded.exitCode, loaded.message);
+      const { baseUrl, key } = loaded.config;
+      let catalog: Awaited<ReturnType<typeof models>>;
+      try {
+        catalog = await models(baseUrl, key, fetchImpl);
+      } catch {
+        return fail(69, "could not list models; check the selected gateway with claudes doctor");
+      }
+      for (const id of catalog.map((entry) => entry.id).sort()) out(id);
+      return 0;
+    }
     const dir = configDir(env);
     if (command === "list") {
       const active = activeProfile(dir);

@@ -1,7 +1,7 @@
 import { validProfileName } from "./config/profile";
 
 /** Subcommands the launcher will own itself; everything else is passed through to `claude`. */
-const RESERVED_WORDS = ["login", "doctor", "key", "profile"] as const;
+const RESERVED_WORDS = ["login", "doctor", "key", "profile", "use"] as const;
 
 export const VERSION_FLAGS = ["--version", "-v"] as const;
 
@@ -45,6 +45,7 @@ const COMMAND_HELP_SCOPES: Readonly<Record<ReservedWord, HelpScope | undefined>>
   doctor: "doctor",
   key: undefined,
   profile: undefined,
+  use: undefined,
 };
 
 /**

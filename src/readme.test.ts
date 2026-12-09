@@ -55,6 +55,7 @@ const UNDOCUMENTED_FLAGS: Readonly<Record<string, string>> = {};
  */
 const CLAUDE_FLAGS: ReadonlySet<string> = new Set([
   "--model",
+  "--fallback-model",
   "-p",
   "-h",
   "--permission-mode",
@@ -181,6 +182,12 @@ const CLAUDES_FLAG_CHECKS: Readonly<Record<string, () => Promise<void>>> = {
     expect(buildArgv(["--model", "claude-opus"], "/tmp/settings.json")).toEqual({
       ok: true,
       argv: ["--settings", "/tmp/settings.json", "--model", "opus"],
+    });
+  },
+  "--fallback-model": async () => {
+    expect(buildArgv(["--fallback-model", "free"], "/tmp/settings.json")).toEqual({
+      ok: true,
+      argv: ["--settings", "/tmp/settings.json", "--fallback-model", "free"],
     });
   },
   "-p": async () => {
