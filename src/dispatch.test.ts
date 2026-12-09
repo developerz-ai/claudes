@@ -13,7 +13,7 @@ describe("dispatch", () => {
   });
 
   test("reserved words are claimed only as the first argument", () => {
-    for (const word of ["login", "doctor", "key"] as const) {
+    for (const word of ["login", "doctor", "key", "statusline"] as const) {
       expect(dispatch([word])).toEqual({ kind: "reserved", word });
     }
     expect(dispatch(["login", "--version"])).toEqual({ kind: "reserved", word: "login" });
@@ -97,6 +97,7 @@ describe("dispatch", () => {
       ["login"],
       ["doctor"],
       ["key"],
+      ["statusline"],
       ["profile", "list"],
       ["use", "work"],
       ["--help"],
@@ -116,5 +117,19 @@ describe("dispatch", () => {
       kind: "usage",
       message: REPEATED_PROFILE_MESSAGE,
     });
+  });
+});
+
+test("statusline is a reserved word whose --help the command itself refuses", () => {
+  expect(dispatch(["statusline"])).toEqual({ kind: "reserved", word: "statusline" });
+  expect(dispatch(["statusline", "--help"])).toEqual({ kind: "reserved", word: "statusline" });
+  expect(dispatch(["statusline", "--profile", "work"])).toEqual({
+    kind: "reserved",
+    word: "statusline",
+  });
+  // Not first: an ordinary session argument, passed through.
+  expect(dispatch(["-p", "statusline"])).toEqual({
+    kind: "passthrough",
+    args: ["-p", "statusline"],
   });
 });

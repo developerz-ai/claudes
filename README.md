@@ -101,9 +101,10 @@ claudes --version        # or -v
 claudes --help           # what claudes itself accepts
 ```
 
-`--model` takes the tier names `opus|sonnet|haiku`; the longer spellings
-`claude-opus`, `claude-sonnet` and `claude-haiku` (with or without a `[1m]`
-suffix) are normalised to them.
+`--model` takes the tier names `opus|sonnet|haiku|fable` (fable when the
+router serves it); the longer spellings `claude-opus`, `claude-sonnet`,
+`claude-haiku` and `claude-fable` (with or without a `[1m]` suffix) are
+normalised to them.
 
 A session starts with every permission check off, like
 `claude --dangerously-skip-permissions`: the generated settings set
@@ -114,8 +115,9 @@ settings. `--restricted` sessions keep Claude Code's own default, because
 restricted mode refuses bypass. Features the router cannot serve stay denied in
 every mode.
 
-`claudes` itself owns seven first arguments: `login`, `doctor`, `key`,
-`profile`, `--version` (`-v`), `--help` and `--profile <name>`.
+`claudes` itself owns these first arguments: `login`, `doctor`, `key`,
+`statusline`, `profile` (also `use`), `--version` (`-v`), `--help` and
+`--profile <name>`.
 
 Management commands such as `logs`, `attach`, `mcp`, `plugin`, `auth` and `-h`
 run directly in Claude Code and work even when the router is down.
@@ -125,13 +127,25 @@ because they can run outside the router.
 
 `claudes --help` prints a help text on stdout and exits 0. It names the flags
 `claudes` owns itself — `--version`, `-v`, `--help` and `--profile` — and the Claude
-Code flags `--model`, `-p`, `-h`, `--permission-mode`, `--dangerously-skip-permissions`
-and `--restricted`.
+Code flags `--model`, `--fallback-model`, `-p`, `-h`, `--permission-mode`,
+`--dangerously-skip-permissions` and `--restricted`.
 
 `claudes key` is the internal helper Claude Code calls to fetch the router
 key. It accepts exactly `--profile <name>` or no arguments. The legacy
 argument-free helper always uses `default`. At a terminal it refuses with
 exit 64.
+
+Every routed session gets a status line from claudes: the router profile (when
+it is not `default`), the model id, the session's effort level, a fast-mode
+marker, and a bar of the context in use as a percentage of the auto-compact
+window, with the tokens behind it — for example
+`[work] · glm-5.4 · effort:medium · ▓▓░░░░░░░░ 21% 48.2k/1M`. It is the
+`statusLine` entry of the generated settings. Each refresh runs
+`claudes statusline --profile <name>`, which reads Claude Code's status-line
+JSON from stdin and never reads the config, so it never touches the key. A
+status line of your own in `~/.claude/settings.json` is left in place
+instead. Claude Code runs no status line in `-p` runs, and none until you
+have accepted the workspace trust dialog.
 
 ### Router profiles
 
@@ -143,7 +157,7 @@ pin.
 
 A leading `claudes --profile work` selects that router for one session.
 It applies only to a session: in front of `login`, `doctor`, `key`,
-`profile`, `--version` or `--help` it is refused with exit 64 instead of
+`statusline`, `profile`, `--version` or `--help` it is refused with exit 64 instead of
 sending the word to Claude Code as a prompt. Move the flag after `login`,
 `doctor` or `key` (`claudes doctor --profile work`), switch the active
 profile with `claudes use work` (also `claudes profile use work`), and drop it for `--help` and

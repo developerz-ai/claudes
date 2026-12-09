@@ -142,7 +142,15 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
   });
 
   test("a leading --profile before a claudes command is refused, never launched", () => {
-    for (const rest of [["doctor"], ["login"], ["key"], ["profile", "list"], ["--help"], ["-v"]]) {
+    for (const rest of [
+      ["doctor"],
+      ["login"],
+      ["key"],
+      ["statusline"],
+      ["profile", "list"],
+      ["--help"],
+      ["-v"],
+    ]) {
       const result = runMain(["--profile", "work", ...rest]);
       expect(result.status).toBe(64);
       expect(result.stderr).toBe(`${MISPLACED_PROFILE_MESSAGE}\n`);
@@ -268,6 +276,46 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
     expect(res.stdout).toBe(`${helpText("doctor")}\n`);
     expect(res.stdout).toContain("usage: claudes doctor [--live] [--profile <name>]");
     expectNoKeyMaterial(res.stdout);
+  });
+
+  test("statusline renders a payload with no config, and refuses --help", () => {
+    const run = (args: readonly string[], input: string): ChildRun => {
+      const res = spawnSync(process.execPath, [MAIN, ...args], {
+        env: childEnv,
+        cwd: scratch,
+        stdio: ["pipe", "pipe", "pipe"],
+        input,
+        encoding: "utf8",
+        timeout: SPAWN_TEST_TIMEOUT_MS,
+      });
+      if (res.error !== undefined) throw res.error;
+      return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+    };
+    const payload = JSON.stringify({
+      model: { id: "glm-5.4" },
+      effort: { level: "medium" },
+      context_window: {
+        used_percentage: 21.4,
+        total_input_tokens: 48_200,
+        context_window_size: 1_000_000,
+      },
+    });
+    const ok = run(["statusline", "--profile", "work"], payload);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toBe(
+      "[work] · glm-5.4 · effort:medium · \x1b[32m▓▓░░░░░░░░\x1b[0m 21% 48.2k/1M\n",
+    );
+    expect(ok.stderr).toBe("");
+    expectNoKeyMaterial(ok.stdout + ok.stderr);
+    // Claude Code blanks the bar on a non-zero exit: unusable input is silence, not failure.
+    const silent = run(["statusline"], "not json");
+    expect(silent.status).toBe(0);
+    expect(silent.stdout).toBe("");
+    expect(silent.stderr).toBe("");
+    const refused = run(["statusline", "--help"], payload);
+    expect(refused.status).toBe(64);
+    expect(refused.stdout).toBe("");
+    expectNoKeyMaterial(refused.stderr);
   });
 
   test("key --help: the key command refuses the argument, exit 64", () => {

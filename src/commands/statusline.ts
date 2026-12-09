@@ -1,0 +1,167 @@
+import { DEFAULT_PROFILE, validProfileName } from "../config/profile";
+
+const USAGE = "usage: claudes statusline [--profile <name>]";
+
+/** Claude Code's payload is a few kilobytes; anything past this is not a status-line payload. */
+export const MAX_INPUT_BYTES = 64 * 1024;
+
+export const BAR_CELLS = 10;
+
+/** How long the payload may take to arrive before the run gives up with no line. */
+export const READ_TIMEOUT_MS = 2000;
+
+const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+/** The shape a model id may be printed in: anything else — control characters included — is not shown. */
+const PRINTABLE_ID = /^[A-Za-z0-9][A-Za-z0-9._:@/+()[\]-]{0,63}$/;
+
+const RESET = "\x1b[0m";
+
+/** ANSI green under 70% of the auto-compact window, yellow to 89%, red from 90%. */
+function barColor(used: number): string {
+  if (used >= 90) return "\x1b[31m";
+  if (used >= 70) return "\x1b[33m";
+  return "\x1b[32m";
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function finite(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** `48k`, `1M`: a token count in at most three significant figures. */
+export function tokenLabel(tokens: number): string {
+  if (tokens < 1000) return String(Math.round(tokens));
+  if (tokens < 1_000_000) return `${Number((tokens / 1000).toFixed(1))}k`;
+  return `${Number((tokens / 1_000_000).toFixed(1))}M`;
+}
+
+/**
+ * The status line for one payload of Claude Code's status-line JSON: one
+ * line, no trailing newline, built only from values that passed a shape
+ * check. Every field is optional — an empty or unfamiliar payload renders
+ * an empty line rather than an error, because Claude Code blanks the bar on
+ * any non-zero exit and prints whatever a zero exit produced.
+ *
+ * Segments, each dropped when its data is absent: the router profile (only
+ * when it is not the default), the model id, the session's effort level, the
+ * fast-mode marker, a context bar with the percentage of the auto-compact
+ * window in use, and the tokens behind it over the context window.
+ */
+export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): string {
+  const segments: string[] = [];
+  if (profile !== DEFAULT_PROFILE && validProfileName(profile)) segments.push(`[${profile}]`);
+  const root = record(payload);
+  const model = record(root.model).id;
+  if (typeof model === "string" && PRINTABLE_ID.test(model)) segments.push(model);
+  const effort = record(root.effort).level;
+  if (typeof effort === "string" && (EFFORT_LEVELS as readonly string[]).includes(effort)) {
+    segments.push(`effort:${effort}`);
+  }
+  if (root.fast_mode === true) segments.push("fast");
+  const context = record(root.context_window);
+  const used = finite(context.used_percentage);
+  if (used !== undefined) {
+    const clamped = Math.min(100, Math.max(0, used));
+    const filled = Math.round((clamped / 100) * BAR_CELLS);
+    const bar = `${"▓".repeat(filled)}${"░".repeat(BAR_CELLS - filled)}`;
+    const tokens = finite(context.total_input_tokens);
+    const size = finite(context.context_window_size);
+    const detail =
+      tokens !== undefined && size !== undefined && size > 0
+        ? ` ${tokenLabel(tokens)}/${tokenLabel(size)}`
+        : "";
+    segments.push(`${barColor(clamped)}${bar}${RESET} ${Math.round(clamped)}%${detail}`);
+  }
+  return segments.join(" · ");
+}
+
+export interface StatuslineDeps {
+  /** The payload from stdin, or undefined when it could not be read whole within the size cap. */
+  readonly read: () => Promise<string | undefined>;
+  readonly stdout: (text: string) => void;
+  readonly stderr: (text: string) => void;
+}
+
+/**
+ * `claudes statusline`: the command the generated settings install as
+ * Claude Code's status line. It reads Claude Code's JSON from stdin and
+ * prints one line. It never reads the config, so it never touches the
+ * router key. Only `--profile <name>` is accepted; anything else is a usage
+ * refusal (exit 64) with no line, like `claudes key`. For a payload it
+ * always exits 0: unreadable or malformed input prints nothing instead of
+ * failing, since Claude Code would blank the bar on a non-zero exit anyway.
+ */
+export async function runStatusline(
+  argv: readonly string[],
+  deps: StatuslineDeps,
+): Promise<number> {
+  let profile = DEFAULT_PROFILE;
+  if (argv.length > 0) {
+    const name = argv[1];
+    if (argv[0] !== "--profile") {
+      deps.stderr(`claudes statusline: unknown argument #1\n${USAGE}\n`);
+      return 64;
+    }
+    if (!validProfileName(name) || argv.length !== 2) {
+      deps.stderr("claudes statusline: expected exactly --profile <name>\n");
+      return 64;
+    }
+    profile = name as string;
+  }
+  let payload: unknown;
+  try {
+    const text = await readWithin(deps);
+    payload = text === undefined ? undefined : JSON.parse(text);
+    const line = renderStatusLine(payload, profile);
+    if (line !== "") deps.stdout(`${line}\n`);
+  } catch {
+    // Nothing usable came in, or stdout went away with the session: no line to print.
+  }
+  return 0;
+}
+
+/**
+ * The payload within the read timeout. A pipe that never closes must not
+ * hold the bar hostage: Claude Code cancels a slow script, and every refresh
+ * would start another. The timer is cleared either way, so a prompt payload
+ * never keeps the process alive for the rest of the second.
+ */
+async function readWithin(deps: StatuslineDeps): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), READ_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([deps.read(), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Reads stdin up to the size cap; undefined when there is none or it is larger. */
+async function readStdin(): Promise<string | undefined> {
+  if (process.stdin.isTTY) return undefined;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += bytes.length;
+    if (size > MAX_INPUT_BYTES) return undefined;
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export function realStatuslineDeps(): StatuslineDeps {
+  return {
+    read: readStdin,
+    stdout: (text) => process.stdout.write(text),
+    stderr: (text) => process.stderr.write(text),
+  };
+}

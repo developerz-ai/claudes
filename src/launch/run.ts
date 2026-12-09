@@ -25,7 +25,7 @@ import {
   firstUnknownReroutingUseToggle,
   isTruthyToggle,
 } from "./provider-switches";
-import { explicitModel, readSavedModel, sessionModel } from "./session-model";
+import { explicitModel, readSavedModel, savedStatusLine, sessionModel } from "./session-model";
 import { buildSettings } from "./settings";
 import {
   launchSettingsPath,
@@ -207,6 +207,7 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
     model,
     bypassPermissions: !restrictedSession(userArgs),
     routerVersion: probe.routerVersion,
+    statusLine: !savedStatusLine(deps.env),
   });
   const payload = `${JSON.stringify(settings, null, 2)}\n`;
   if (keyFragmentOffset(payload, config.key) !== undefined) {

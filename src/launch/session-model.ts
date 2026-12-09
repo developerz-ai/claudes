@@ -30,7 +30,12 @@ function resolveModel(name: string, catalog: Catalog): string | undefined {
   return catalog.entries.has(id) ? id : undefined;
 }
 
-export function readSavedModel(env: Env): string | undefined {
+/**
+ * Claude Code's own user settings file (`~/.claude/settings.json`, or the
+ * one under CLAUDE_CONFIG_DIR), parsed; undefined when there is none, when it
+ * is not a small regular file, or when it does not parse.
+ */
+function userSettings(env: Env): unknown {
   const root =
     env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
   if (root === undefined) return undefined;
@@ -47,14 +52,27 @@ export function readSavedModel(env: Env): string | undefined {
       size += count;
     }
     if (size !== info.size) return undefined;
-    const parsed: unknown = JSON.parse(bytes.toString("utf8", 0, size));
-    const value = (parsed as { model?: unknown } | null)?.model;
-    return typeof value === "string" && value.length > 0 ? value : undefined;
+    return JSON.parse(bytes.toString("utf8", 0, size)) as unknown;
   } catch {
     return undefined;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+export function readSavedModel(env: Env): string | undefined {
+  const value = (userSettings(env) as { model?: unknown } | null)?.model;
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Whether the developer's own user settings already install a status line.
+ * claudes' generated settings outrank user settings, so claudes writes its
+ * status line only for a user who has none of their own.
+ */
+export function savedStatusLine(env: Env): boolean {
+  const value = (userSettings(env) as { statusLine?: unknown } | null)?.statusLine;
+  return typeof value === "object" ? value !== null : value === true;
 }
 
 export function explicitModel(args: readonly string[]): string | undefined {

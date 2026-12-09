@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { resolveCatalog } from "./catalog";
 import { buildChildEnv, WINDOW_MARKER, WINDOW_VARS } from "./env";
 import { sampleConfig } from "./run-harness";
-import { explicitModel, readSavedModel, sessionModel } from "./session-model";
+import { explicitModel, readSavedModel, savedStatusLine, sessionModel } from "./session-model";
 
 const [auto, max] = WINDOW_VARS;
 const config = sampleConfig({ pins: {} });
@@ -67,6 +67,17 @@ test("reads the configured user settings without writing them", () => {
     expect(readSavedModel(env)).toBeUndefined();
     writeFileSync(path, '{"model":"provider/custom"}');
     expect(readSavedModel(env)).toBe("provider/custom");
+    expect(savedStatusLine(env)).toBe(false);
+    // A status line of the developer's own, in either shape Claude Code accepts.
+    writeFileSync(path, '{"statusLine":{"type":"command","command":"~/.claude/mine.sh"}}');
+    expect(savedStatusLine(env)).toBe(true);
+    writeFileSync(path, '{"statusLine":true}');
+    expect(savedStatusLine(env)).toBe(true);
+    // Turned off, null, malformed or unreadable: nothing of theirs to keep.
+    for (const text of ['{"statusLine":false}', '{"statusLine":null}', "broken JSON"]) {
+      writeFileSync(path, text);
+      expect(savedStatusLine(env)).toBe(false);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
