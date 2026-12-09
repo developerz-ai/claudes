@@ -16,6 +16,7 @@ import { MISSING_CONFIG_MESSAGE } from "../config/load";
 import { configFile } from "../config/paths";
 import { keyFragmentOffset } from "../config/schema";
 import { writeConfig } from "../config/store";
+import { routerResponse } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
 import { CLAUDE_INSTALL_HINT, CLAUDE_NOT_FOUND_MESSAGE } from "./run";
 import {
@@ -27,7 +28,33 @@ import {
   NODE,
   ROUTER,
   SCRIPT,
+  sampleConfig,
 } from "./run-harness";
+
+test("the generated settings default every custom catalog model to medium, not just tier pins", async () => {
+  const ids = Array.from({ length: 20 }, (_, i) => `provider/model-${i}`);
+  writeConfig(configFile(h.dir), sampleConfig({ pins: {} }));
+  const launch = async () => {
+    const code = await h.drive(["--model", ids[0] ?? "", "-p", "hi"], {
+      fetch: async (url) =>
+        routerResponse(url, { modelsBody: JSON.stringify({ data: ids.map((id) => ({ id })) }) }),
+      spawnScript: (child) => child.emit("exit", 0, null),
+    });
+    const text = readFileSync(launchSettings(), "utf8");
+    assertNoKeyFragment(text + h.err.join(""), KEY);
+    expect(code).toBe(0);
+    return JSON.parse(text) as { modelSettings?: Record<string, { effortLevel: string }> };
+  };
+  expect((await launch()).modelSettings).toEqual(
+    Object.fromEntries(ids.map((id) => [id, { effortLevel: "medium" }])),
+  );
+  mkdirSync(join(h.home, ".claude"), { recursive: true });
+  writeFileSync(
+    join(h.home, ".claude/settings.json"),
+    JSON.stringify({ modelSettings: { [ids[0] ?? ""]: { effortLevel: "high" } } }),
+  );
+  expect((await launch()).modelSettings?.[ids[0] ?? ""]).toBeUndefined();
+});
 
 let h: Harness;
 

@@ -5,7 +5,58 @@ import { join } from "node:path";
 import { resolveCatalog } from "./catalog";
 import { buildChildEnv, WINDOW_MARKER, WINDOW_VARS } from "./env";
 import { sampleConfig } from "./run-harness";
-import { explicitModel, readSavedModel, savedStatusLine, sessionModel } from "./session-model";
+import {
+  explicitModel,
+  modelEffortDefaults,
+  readSavedModel,
+  savedStatusLine,
+  sessionModel,
+} from "./session-model";
+
+test("custom model effort defaults cover the roster but preserve explicit choices", () => {
+  const dir = mkdtempSync(join(tmpdir(), "claudes-effort-"));
+  const env = { CLAUDE_CONFIG_DIR: join(dir, "user"), HOME: "/missing" };
+  const live = resolveCatalog(sampleConfig({ pins: {} }), [
+    { id: "glm-5.4" },
+    { id: "provider/cheap" },
+    { id: "claude-opus-5-5" },
+  ]);
+  const defaults = () => modelEffortDefaults(live, env, [], dir);
+  try {
+    expect(defaults()).toEqual({
+      "glm-5.4": { effortLevel: "medium" },
+      "provider/cheap": { effortLevel: "medium" },
+    });
+    for (const level of ["auto", "unset", "xhigh", "max"]) {
+      expect(
+        modelEffortDefaults(live, { ...env, CLAUDE_CODE_EFFORT_LEVEL: level }, [], dir),
+      ).toEqual({});
+    }
+    mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+    const user = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+    writeFileSync(user, JSON.stringify({ modelSettings: { "glm-5.4": { effortLevel: "xhigh" } } }));
+    expect(defaults()).toEqual({ "provider/cheap": { effortLevel: "medium" } });
+    writeFileSync(user, JSON.stringify({ effortLevel: "high" }));
+    expect(defaults()).toEqual({});
+    expect(modelEffortDefaults(live, env, ["--setting-sources=project"], dir)["glm-5.4"]).toEqual({
+      effortLevel: "medium",
+    });
+    mkdirSync(join(dir, ".claude"));
+    writeFileSync(join(dir, ".claude/settings.local.json"), JSON.stringify({ effortLevel: "low" }));
+    rmSync(user);
+    expect(defaults()).toEqual({});
+    rmSync(join(dir, ".claude/settings.local.json"));
+    writeFileSync(
+      user,
+      JSON.stringify({ statusLine: { type: "command", command: "~/mine.sh" } }) +
+        " ".repeat(2 ** 20),
+    );
+    expect(defaults()).toEqual({}); // Do not override settings we could not inspect.
+    expect(savedStatusLine(env, dir)).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const [auto, max] = WINDOW_VARS;
 const config = sampleConfig({ pins: {} });
@@ -81,11 +132,12 @@ test("reads the configured user settings without writing them", () => {
       '{"statusLine":false}',
       '{"statusLine":null}',
       '{"statusLine":[]}',
-      "broken JSON",
     ]) {
       writeFileSync(path, text);
       expect(savedStatusLine(env)).toBe(false);
     }
+    writeFileSync(path, "broken JSON");
+    expect(savedStatusLine(env)).toBe(true); // Cannot safely inspect: do not replace.
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -124,6 +176,7 @@ test("a status line in the launch directory's project settings is kept too", () 
       '{"statusLine":{"type":"command","command":"~/mine.sh"}}',
     );
     expect(savedStatusLine(env, join(dir, "project"))).toBe(true);
+    expect(savedStatusLine(env, join(dir, "project"), ["--setting-sources=project"])).toBe(false);
     // A status line in an unrelated directory's project is not this session's.
     expect(savedStatusLine({ HOME: "/missing" }, join(dir, "elsewhere"))).toBe(false);
   } finally {

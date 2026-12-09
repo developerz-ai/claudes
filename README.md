@@ -85,7 +85,7 @@ claudes --version
 
 `bin/setup` installs the pinned dependencies; `bin/check` checks the project
 and builds the executable before the local global install. The final command
-exits 0 and prints the version in `package.json` (currently 0.3.0).
+exits 0 and prints the version in `package.json` (currently 0.4.0).
 Then run `claudes login --url <your router URL>` as described above; Claude
 Code (`claude`) must also be installed and on `PATH` to launch sessions.
 
@@ -223,6 +223,60 @@ pick up a new router limit until the next launch. For recognized models,
 Claude Code 2.1.331 clamps the auto-compact window to at least 100K and
 caps it at the model's own window. For example, a 64K router limit for a
 recognized model cannot be enforced by these settings.
+
+### Effort defaults
+
+For custom (non-Claude) IDs in the router catalog or stored tier snapshot,
+claudes supplies a per-model `medium` effort default in its generated settings.
+This also supplies a default when a subagent uses that model; an explicit
+subagent effort still wins. Native Claude models keep Claude Code's defaults.
+Your shell's `CLAUDE_CODE_EFFORT_LEVEL`, session choices, launch effort,
+and saved per-model choices remain yours. A top-level effort choice in an enabled
+user, project or local settings file suppresses these generated defaults.
+Uninspectable existing settings are preserved conservatively rather than overridden.
+Use `/effort` to change the session level; `CLAUDE_CODE_EFFORT_LEVEL=auto`
+asks Claude Code to send no effort (subject to its effort caps).
+
+`medium` is a fallback, **not a provider recommendation or a fixed thinking-token
+budget**. The router catalog consumed here does not currently expose effort
+recommendations, prices or intelligence rankings. claudes does not contact
+OpenRouter separately or guess those properties from names such as “Flash”.
+The router remains responsible for translating supported reasoning controls.
+
+### Many models and project agents
+
+The four tier aliases are shortcuts, not a four-model limit. Use
+`claudes profile models work` to see all IDs available to that profile.
+The user-facing picker does not automatically put that roster in the assistant's
+context: ask the assistant to run the listing, or maintain a small roster and
+role guidance in the project's `CLAUDE.md`.
+
+On Claude Code 2.1.340, project subagents can pin full model IDs. For example,
+create `.claude/agents/cheap-coder.md`, replacing the placeholder ID with an ID
+from your router's listing:
+
+```markdown
+---
+
+name: cheap-coder
+description: Small, well-scoped coding tasks where cost matters; verify with tests.
+model: provider/cheap-coder
+effort: medium
+---
+
+Implement only the assigned change and report the tests you ran.
+```
+
+Define a separate planning or review agent with another full ID when needed;
+there is no need to map every model onto a tier. In project instructions, tell
+the assistant which roles are cheap or strong based on your measurements, and to
+select those agents **without a model override**. The Agent tool's per-call model
+override accepts aliases and can replace a definition's pinned model.
+The built-in Plan agent normally inherits the main model; a project-defined
+planning agent is the narrower way to request a different full ID. No plugin is
+required. IDs must still be served by the router and permitted by Claude Code.
+See [subagent models](https://code.claude.com/docs/en/sub-agents#choose-a-model)
+and [effort precedence](https://code.claude.com/docs/en/model-config#adjust-effort-level).
 
 ## What it does and doesn't do
 
