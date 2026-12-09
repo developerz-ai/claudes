@@ -1,4 +1,4 @@
-import { KEY_FRAGMENT_WINDOW, keyFragmentOffset, ROUTER_KEY_PREFIX } from "../config/schema";
+import { KEY_FRAGMENT_WINDOW, keyFragmentOffset } from "../config/schema";
 
 /**
  * Fails when any 8-character window of the key body (the 32 secret characters
@@ -13,7 +13,9 @@ export function assertNoKeyFragment(text: string, key: string): void {
   if (offset === undefined) {
     return;
   }
-  const start = ROUTER_KEY_PREFIX.length + offset;
-  const fragment = key.slice(start, start + KEY_FRAGMENT_WINDOW);
-  throw new Error(`output leaks the key fragment "${fragment}" starting at body offset ${offset}`);
+  // The offset alone: repeating the matched window would put the very
+  // fragment this assertion guards into the failure report.
+  throw new Error(
+    `output leaks the key: a ${KEY_FRAGMENT_WINDOW}-character window of its body starting at body offset ${offset}`,
+  );
 }

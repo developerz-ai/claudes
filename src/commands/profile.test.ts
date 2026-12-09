@@ -105,12 +105,13 @@ describe("runProfile", () => {
       err = [];
       out = [];
       expect(await drive(["models"], fetchImpl, { BUN_CONFIG_VERBOSE_FETCH: value })).toBe(64);
+      // Before any equality diff can echo the streams, and per iteration: a
+      // later round must not erase what an earlier one printed.
+      assertNoKeyFragment([...out, ...err].join("\n"), KEY);
       expect(err).toEqual([
         "claudes profile: refusing: BUN_CONFIG_VERBOSE_FETCH is set, so the router key would be printed",
       ]);
       expect(out).toEqual([]);
-      // Per iteration: a later round must not erase what an earlier one printed.
-      assertNoKeyFragment([...out, ...err].join("\n"), KEY);
     }
     expect(fetched).toBe(false);
     // A falsy value does not block the listing.
