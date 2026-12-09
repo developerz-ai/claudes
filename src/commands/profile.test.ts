@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MISSING_CONFIG_MESSAGE } from "../config/load";
 import { configDir, profileFile } from "../config/paths";
+import { KEY_FRAGMENT_WINDOW, ROUTER_KEY_PREFIX } from "../config/schema";
 import { writeConfig } from "../config/store";
 import { KEY, ROUTER } from "../test-support/fixtures";
+import { assertNoKeyFragment } from "../test-support/redact";
 import { runProfile } from "./profile";
 
 let home: string;
@@ -69,9 +71,14 @@ describe("runProfile", () => {
       await drive(["models", "work"], async (url, init) => {
         expect(String(url)).toBe(`${ROUTER}/v1/models`);
         expect(new Headers(init?.headers).get("authorization") === `Bearer ${KEY}`).toBe(true);
-        return Response.json({ data: [{ id: "gpt-6.2-sol" }, { id: "free" }, { id: KEY }] });
+        const start = ROUTER_KEY_PREFIX.length;
+        const fragment = KEY.slice(start, start + KEY_FRAGMENT_WINDOW);
+        return Response.json({
+          data: [{ id: "gpt-6.2-sol" }, { id: "free" }, { id: KEY }, { id: `model-${fragment}` }],
+        });
       }),
     ).toBe(0);
     expect(out).toEqual(["free", "gpt-6.2-sol"]);
+    assertNoKeyFragment([...out, ...err].join("\n"), KEY);
   });
 });

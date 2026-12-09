@@ -29,7 +29,8 @@ async function main(argv: string[]): Promise<void> {
     }
     if (result.word === "profile" || result.word === "use") {
       const args = result.word === "use" ? argv : argv.slice(1);
-      process.exit(await runProfile(args, process.env, console.log, console.error));
+      process.exitCode = await runProfile(args, process.env, console.log, console.error);
+      return;
     }
     // Exhaustiveness guard: adding a RESERVED_WORDS member without a handler fails to compile here.
     const unhandled: never = result.word;
