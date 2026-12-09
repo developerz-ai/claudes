@@ -108,9 +108,11 @@ describe("runProfile", () => {
       expect(err).toEqual([
         "claudes profile: refusing: BUN_CONFIG_VERBOSE_FETCH is set, so the router key would be printed",
       ]);
+      expect(out).toEqual([]);
+      // Per iteration: a later round must not erase what an earlier one printed.
+      assertNoKeyFragment([...out, ...err].join("\n"), KEY);
     }
     expect(fetched).toBe(false);
-    assertNoKeyFragment([...out, ...err].join("\n"), KEY);
     // A falsy value does not block the listing.
     chmodSync(join(dir, "config.json"), 0o600);
     for (const value of ["", "0", "false"]) {

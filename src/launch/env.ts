@@ -37,8 +37,8 @@ export function isStripped(name: string): boolean {
  * adds a token — the key travels only through `apiKeyHelper` reading `claudes
  * key`, never through the session env.
  *
- * With the loaded profile's key, the strip is by VALUE too: a variable of any
- * name whose value carries the key, or an eight-character window of its body,
+ * With the loaded profile's key, the strip is by CONTENT too: a variable whose
+ * name or value carries the key, or an eight-character window of its body,
  * is dropped — a key exported under a private name (`ROUTER_KEY=…`) must not
  * reach Claude Code and every subprocess it starts. Without a key nothing is
  * loaded, so the strip stays by name.
@@ -61,7 +61,9 @@ export function buildChildEnv(parentEnv: Env, key?: string): Env {
   for (const [name, value] of Object.entries(parentEnv)) {
     if (
       value === undefined ||
-      (key !== undefined && keyFragmentOffset(value, key) !== undefined) ||
+      (key !== undefined &&
+        (keyFragmentOffset(name, key) !== undefined ||
+          keyFragmentOffset(value, key) !== undefined)) ||
       isStripped(name) ||
       name === WINDOW_MARKER ||
       WINDOW_VARS.some(

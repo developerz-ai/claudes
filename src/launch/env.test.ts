@@ -99,18 +99,22 @@ describe("buildChildEnv", () => {
     expect("CLAUDE_CODE_OAUTH_TOKEN" in child).toBe(false);
   });
 
-  test("drops any value carrying the loaded key, whatever its name", () => {
+  test("drops any name or value carrying the loaded key", () => {
     const start = ROUTER_KEY_PREFIX.length;
+    const fragment = KEY.slice(start, start + 8);
     const parent = {
       ...KEPT,
       ROUTER_KEY: KEY,
-      CI_SECRET: `token ${KEY.slice(start, start + 8)} end`,
+      CI_SECRET: `token ${fragment} end`,
+      [`NAMED_${fragment}`]: "",
+      KEPT_NAME: "",
       LOOKS_LIKE_ONE: `${ROUTER_KEY_PREFIX}not-the-key`,
       UNRELATED: "another-secret",
     };
     const child = buildChildEnv(parent, KEY);
     expect(child).toEqual({
       ...KEPT,
+      KEPT_NAME: "",
       LOOKS_LIKE_ONE: parent.LOOKS_LIKE_ONE,
       UNRELATED: "another-secret",
     });
