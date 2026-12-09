@@ -85,7 +85,7 @@ claudes --version
 
 `bin/setup` installs the pinned dependencies; `bin/check` checks the project
 and builds the executable before the local global install. The final command
-exits 0 and prints the version in `package.json` (currently 0.2.0).
+exits 0 and prints the version in `package.json` (currently 0.3.0).
 Then run `claudes login --url <your router URL>` as described above; Claude
 Code (`claude`) must also be installed and on `PATH` to launch sessions.
 
@@ -146,12 +146,24 @@ It applies only to a session: in front of `login`, `doctor`, `key`,
 `profile`, `--version` or `--help` it is refused with exit 64 instead of
 sending the word to Claude Code as a prompt. Move the flag after `login`,
 `doctor` or `key` (`claudes doctor --profile work`), switch the active
-profile with `claudes profile use work`, and drop it for `--help` and
+profile with `claudes use work` (also `claudes profile use work`), and drop it for `--help` and
 `--version`, which select no profile.
 Without the flag, selection is `CLAUDES_PROFILE`, the profile picked with
 `claudes profile use work`, and then `default`. An unknown profile fails
 with exit 78. Existing installations use `config.json` for `default`.
 Named profiles use separate `config.<name>.json` files.
+
+`claudes profile models <name>` lists the live model IDs available to that
+gateway key. Omit the name to use the usual profile selection. Use one of
+the listed IDs with `--model`. If the list includes `free`, use it directly
+or set `--fallback-model free` to let Claude Code try it when the primary
+model is busy or unavailable. The fallback uses the session's selected
+gateway and its key.
+
+In an interactive session, use `/model` to select another model served by
+the same gateway. Start on your planning model, then select the implementation
+model once you're ready to build. To use a different gateway, start a new
+`claudes --profile <name>` session and carry over the plan.
 
 `claudes profile list` shows names and router origins and marks the active
 profile. `claudes profile remove work` refuses the active profile. A
@@ -719,7 +731,7 @@ stack's own URL:
 #    checkout (the file name carries package.json's version)
 bun run build
 npm pack
-npm i -g ./developerz.ai-claudes-0.2.0.tgz
+npm i -g ./developerz.ai-claudes-0.3.0.tgz
 
 # 3. login against the local stack; at the prompt paste the SAME throwaway
 #    key the stack was started with — the router's shape, `mar_live_` followed

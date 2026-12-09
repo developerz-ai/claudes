@@ -98,6 +98,7 @@ describe("dispatch", () => {
       ["doctor"],
       ["key"],
       ["profile", "list"],
+      ["use", "work"],
       ["--help"],
       ["--version"],
       ["-v"],

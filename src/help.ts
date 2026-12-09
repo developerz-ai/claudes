@@ -17,6 +17,7 @@ import { HELP_FLAG, type HelpScope, VERSION_FLAGS } from "./dispatch";
  */
 export const PASSTHROUGH_FLAGS = [
   "--model",
+  "--fallback-model",
   "-p",
   "-h",
   "--permission-mode",
@@ -50,6 +51,7 @@ Options:
 
 Claude Code's own flags, passed through:
   --model <tier>   choose opus, sonnet, haiku, fable (when served) or a model ID
+  --fallback-model <id>  try another model on the selected router when busy
   -p <prompt>      run one prompt and print the answer
   -h              show Claude Code help without checking the router
   --permission-mode <mode>  start in another mode, such as manual or plan
@@ -59,7 +61,8 @@ Commands:
   login            store your router key and the router's model tiers
   doctor           check the runtime, config, router, conflicts and wiring
   key              print the router key for Claude Code's apiKeyHelper
-  profile          list, use or remove a router profile
+  profile          list, use or remove profiles, or list a profile's models
+  use <name>       set the router profile for new sessions
 
 claudes login --help and claudes doctor --help print a command's own help.`;
 

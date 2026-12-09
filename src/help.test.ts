@@ -24,6 +24,7 @@ const EXPECTED_SCOPE_FLAGS: Readonly<Record<HelpScope, readonly string[]>> = {
     "-v",
     "--help",
     "--model",
+    "--fallback-model",
     "-p",
     "-h",
     "--permission-mode",
