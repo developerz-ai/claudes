@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Env } from "../config/paths";
 import type { Config } from "../config/schema";
@@ -81,19 +81,8 @@ function isStatusLine(value: unknown): boolean {
   );
 }
 
-/**
- * Whether the developer's own settings already install a status line. The
- * generated settings outrank every settings file Claude Code reads on its
- * own — the user's, and the project's shared and local ones in the launch
- * directory — so claudes writes its status line only where none of them
- * has one. A value that configures nothing (`false`, `null`, `[]`) does not
- * count.
- */
-export function savedStatusLine(
-  env: Env,
-  cwd = process.cwd(),
-  args: readonly string[] = [],
-): boolean {
+/** Enabled ordinary settings files; generated defaults must not replace their explicit choices. */
+function settingsPaths(env: Env, cwd: string, args: readonly string[]): string[] {
   const sources = new Set(
     (optionValue(args, "--setting-sources") ?? "user,project,local").split(","),
   );
@@ -104,9 +93,65 @@ export function savedStatusLine(
   const root =
     env.CLAUDE_CONFIG_DIR || (env.HOME?.startsWith("/") ? join(env.HOME, ".claude") : undefined);
   if (sources.has("user") && root !== undefined) files.push(join(root, "settings.json"));
-  return files.some(
-    (path) =>
-      isStatusLine((readJsonFile(path) as { statusLine?: unknown } | null)?.statusLine) === true,
+  return files;
+}
+
+/** Non-files cannot hold settings; unknown access failures must not authorize an override. */
+function mayContainSettings(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
+}
+
+/** Preserve an enabled custom callback, including settings too large or unreadable to inspect. */
+export function savedStatusLine(
+  env: Env,
+  cwd = process.cwd(),
+  args: readonly string[] = [],
+): boolean {
+  return settingsPaths(env, cwd, args).some((path) => {
+    const saved = readJsonFile(path);
+    return saved === undefined ? mayContainSettings(path) : isStatusLine(record(saved).statusLine);
+  });
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Medium is a fallback for custom IDs, not a claim about a provider's recommended effort. */
+export function modelEffortDefaults(
+  catalog: Catalog,
+  env: Env,
+  args: readonly string[] = [],
+  cwd = process.cwd(),
+): Readonly<Record<string, { readonly effortLevel: "medium" }>> {
+  if (env.CLAUDE_CODE_EFFORT_LEVEL !== undefined) return {};
+  const settings: Record<string, unknown>[] = [];
+  for (const path of settingsPaths(env, cwd, args)) {
+    const saved = readJsonFile(path);
+    if (saved === undefined && mayContainSettings(path)) return {};
+    const value = record(saved);
+    // Generated settings outrank these: never replace an existing top-level choice.
+    if (value.effortLevel !== undefined || record(value.env).CLAUDE_CODE_EFFORT_LEVEL !== undefined)
+      return {};
+    settings.push(value);
+  }
+  const ids = new Set([...catalog.entries.keys(), ...Object.values(catalog.tiers)]);
+  return Object.fromEntries(
+    [...ids].flatMap((id) => {
+      if (id === undefined || parseTierId(id) !== undefined) return [];
+      if (
+        settings.some((saved) => record(record(saved.modelSettings)[id]).effortLevel !== undefined)
+      )
+        return [];
+      return [[id, { effortLevel: "medium" as const }]];
+    }),
   );
 }
 

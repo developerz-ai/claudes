@@ -14,6 +14,10 @@ test("option values remain opaque to model rewriting and option lookup", () => {
     expect(optionValue(args.slice(0, 2), "--model")).toBeUndefined();
     expect(optionValue(args, "--model")).toBe("provider/custom");
     expect(optionValue([flag, "--settings"], "--settings")).toBeUndefined();
+    expect(buildArgv([flag, "--settings"], SETTINGS)).toEqual({
+      ok: true,
+      argv: ["--settings", SETTINGS, flag, "--settings"],
+    });
   }
   expect(
     optionValue(["--setting-sources", "user", "--setting-sources="], "--setting-sources"),
