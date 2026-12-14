@@ -104,6 +104,7 @@ describe("runProfile", () => {
               billing_classes: ["subscription", "metered"],
             },
             { id: "gpt-6.2-sol", billing_class: "metered" },
+            { id: "provider/mix", billing_classes: ["free", "metered"] },
             { id: "provider/next", billing_class: "prepaid" },
             { id: "provider/plain" },
           ],
@@ -114,6 +115,7 @@ describe("runProfile", () => {
       "claude-opus-5-5  sub+metered",
       "free             free",
       "gpt-6.2-sol      metered",
+      "provider/mix     metered+free",
       "provider/next",
       "provider/plain",
     ]);

@@ -197,7 +197,8 @@ Each routed launch checks the key and fetches its current model catalog.
 context and output sizes when available. Each description starts with how the
 router may bill that model for your key: `sub` (a subscription), `metered`
 (pay per token) or `free` — for example `sub · 1M context · 128K output`. A
-model more than one kind of account serves shows every class, cheapest first:
+model more than one kind of account serves shows every class, in the order the
+router spends them (`sub`, then `metered`, then `free`):
 `sub+metered` means a subscription serves it and a metered account stands
 behind it, so a request can be billed per token when the subscription is
 cooling down. Routers from 2.92.0 send that whole set (`billing_classes`); an
