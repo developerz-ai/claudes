@@ -264,9 +264,8 @@ export function sessionModel(
     }
   }
   env[WINDOW_MARKER] = generated.join(",");
-  const windows = JSON.stringify(
-    config.maxContextTokens === undefined ? routerWindows(catalog) : {},
-  );
+  // A limit set for the whole session is what Claude Code reports: no router figure may hide it.
+  const windows = JSON.stringify(env[WINDOW_VARS[1]] === undefined ? routerWindows(catalog) : {});
   env[MODEL_WINDOWS_VAR] = Buffer.byteLength(windows) > MAX_MODEL_WINDOWS ? "{}" : windows;
   // The auto-compact window, when the environment sets one, overrides every
   // model's own; without it only a custom model follows the context limit.

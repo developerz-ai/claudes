@@ -167,14 +167,17 @@ test("every sized model carries its own auto-compact window, so it follows /mode
 });
 
 test("a roster too large for one environment variable goes without its window labels", () => {
-  const huge = resolveCatalog(
-    config,
-    Array.from({ length: 8_000 }, (_, n) => ({
+  const windows = (models: number): string => {
+    const roster = Array.from({ length: models }, (_, n) => ({
       id: `vendor/model-${String(n).padStart(8, "0")}`,
       contextTokens: 128_000,
-    })),
-  );
-  expect(sessionModel(config, huge, {}, undefined, undefined).env[MODEL_WINDOWS_VAR]).toBe("{}");
+    }));
+    const { env } = sessionModel(config, resolveCatalog(config, roster), {}, undefined, undefined);
+    return env[MODEL_WINDOWS_VAR] ?? "";
+  };
+  // 31 bytes a model: 64 KiB lies between the two.
+  expect(Object.keys(JSON.parse(windows(2_000)) as object)).toHaveLength(2_000);
+  expect(windows(2_200)).toBe("{}");
 });
 
 test("the environment carries only whole-session windows: the shell's and the profile override", () => {
@@ -203,6 +206,9 @@ test("the environment carries only whole-session windows: the shell's and the pr
   expect(shell.env).toMatchObject({ [auto]: "180000", [WINDOW_MARKER]: "" });
   expect(shell.window).toEqual({ tokens: 180000, source: "shell" });
   expect(buildChildEnv(shell.env)[auto]).toBe("180000");
+  // The status line must show the shell's own context limit, not the router's window.
+  const limited = sessionModel(config, catalog, { [max]: "64000" }, undefined, "provider/custom");
+  expect(limited.env[MODEL_WINDOWS_VAR]).toBe("{}");
 
   const overridden = { ...config, maxContextTokens: 150000 };
   const override = sessionModel(overridden, catalog, { [max]: "200000" }, undefined, undefined);

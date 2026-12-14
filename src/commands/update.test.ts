@@ -297,7 +297,7 @@ describe("claudes update: installing", () => {
     assertNoKeyFragment(result.out + result.err, KEY);
   });
 
-  test("bun really runs: from a relative PATH entry, with the scope pinned and no credentials", async () => {
+  test("bun really runs: from relative PATH and TMPDIR, with the scope pinned and no credentials", async () => {
     // Records what it was given; the copy it is meant to replace is a fake.
     const bin = join(root, "bin");
     mkdirSync(bin);
@@ -313,6 +313,8 @@ cat "\${3#--config=}" > "$RECORD/config"
     chmodSync(join(bin, "bun"), 0o755);
     const record = join(root, "record");
     mkdirSync(record);
+    const parentTmp = process.env.TMPDIR;
+    process.env.TMPDIR = relative(process.cwd(), root);
     const result = await drive([], {
       deps: {
         env: {
@@ -325,6 +327,9 @@ cat "\${3#--config=}" > "$RECORD/config"
         resolveExecutable: realUpdateDeps().resolveExecutable,
         install: realUpdateDeps().install,
       },
+    }).finally(() => {
+      if (parentTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = parentTmp;
     });
     expect(result).toMatchObject({ code: 0, err: "" });
     const recorded = (name: string) => readFileSync(join(record, name), "utf8");

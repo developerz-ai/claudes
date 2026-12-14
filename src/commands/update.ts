@@ -191,7 +191,8 @@ async function bunInstall(
   env: Env,
   install: UpdateDeps["install"],
 ): Promise<boolean> {
-  const dir = mkdtempSync(join(tmpdir(), "claudes-update-"));
+  // Absolute even under a relative TMPDIR: bun reads the file from another directory.
+  const dir = mkdtempSync(join(resolvePath(tmpdir()), "claudes-update-"));
   try {
     const config = join(dir, "bunfig.toml");
     writeFileSync(config, `[install.scopes]\n"${PACKAGE_SCOPE}" = "${REGISTRY}"\n`);
