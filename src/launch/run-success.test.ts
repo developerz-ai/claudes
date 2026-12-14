@@ -376,6 +376,36 @@ test("launch installs the current picker and replaces a retired saved model with
   expect(readFileSync(userSettings, "utf8")).toBe(saved);
 });
 
+test("an unknown or absent billing_class launches with no marker on that model", async () => {
+  const fetch: FetchLike = async (url, init) =>
+    url.endsWith("/healthz")
+      ? healthyFetch(url, init)
+      : Response.json({
+          data: [
+            { id: "claude-opus-5-5", max_input_tokens: 128000, billing_class: "subscription" },
+            { id: "provider/next", max_input_tokens: 64000, billing_class: "prepaid" },
+            { id: "provider/odd", billing_class: { tier: 1 } },
+            { id: "provider/plain" },
+          ],
+        });
+  expect(
+    await h.drive(["-p", "hello"], {
+      env: { HOME: h.home, PATH: h.binDir },
+      fetch,
+      spawnScript: (child) => child.emit("exit", 0, null),
+    }),
+  ).toBe(0);
+  const text = readFileSync(settingsPath(h), "utf8");
+  assertNoKeyFragment(text, KEY);
+  const settings = JSON.parse(text) as Settings;
+  expect(settings.modelPicker?.options).toEqual([
+    { model: "claude-opus-5-5", label: "claude-opus-5-5", description: "sub · 128K context" },
+    { model: "provider/next", label: "provider/next", description: "64K context" },
+    { model: "provider/odd", label: "provider/odd" },
+    { model: "provider/plain", label: "provider/plain" },
+  ]);
+});
+
 describe("run: the session's permission mode", () => {
   async function launched(args: readonly string[]): Promise<Settings> {
     expect(

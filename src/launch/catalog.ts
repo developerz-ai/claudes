@@ -1,5 +1,5 @@
 import type { Config } from "../config/schema";
-import type { ModelEntry } from "../router/client";
+import type { BillingClass, ModelEntry } from "../router/client";
 import {
   DEFAULT_TIERS,
   type ModelFamily,
@@ -47,15 +47,27 @@ function tokenLabel(tokens: number): string {
   return String(tokens);
 }
 
+const BILLING_MARKERS: Readonly<Record<BillingClass, string>> = {
+  subscription: "sub",
+  metered: "metered",
+  free: "free",
+};
+
+/** The short word for how the router bills a model; undefined when it did not say. */
+export function billingMarker(entry: ModelEntry): string | undefined {
+  return entry.billingClass === undefined ? undefined : BILLING_MARKERS[entry.billingClass];
+}
+
 function pickerRow(entry: ModelEntry): PickerOption {
-  const sizes = [
+  const parts = [
+    billingMarker(entry),
     entry.contextTokens === undefined ? undefined : `${tokenLabel(entry.contextTokens)} context`,
     entry.maxOutputTokens === undefined ? undefined : `${tokenLabel(entry.maxOutputTokens)} output`,
-  ].filter((size) => size !== undefined);
+  ].filter((part) => part !== undefined);
   return {
     model: entry.id,
     label: entry.displayName ?? entry.id,
-    ...(sizes.length === 0 ? {} : { description: sizes.join(" · ") }),
+    ...(parts.length === 0 ? {} : { description: parts.join(" · ") }),
   };
 }
 

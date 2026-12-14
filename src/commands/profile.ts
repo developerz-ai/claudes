@@ -4,6 +4,7 @@ import { activeProfileFile, configDir, type Env, profileFile } from "../config/p
 import { writePrivateFile } from "../config/private-file";
 import { activeProfile, profileNames, validProfileName } from "../config/profile";
 import { keyFragmentOffset } from "../config/schema";
+import { billingMarker } from "../launch/catalog";
 import { isTruthyToggle } from "../launch/provider-switches";
 import { removeProfileSettings } from "../launch/settings-file";
 import { type FetchLike, models } from "../router/client";
@@ -53,7 +54,12 @@ export async function runProfile(
       } catch {
         return fail(69, "could not list models; check the selected gateway with claudes doctor");
       }
-      for (const id of catalog.map((entry) => entry.id).sort()) out(id);
+      const sorted = [...catalog].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const width = Math.max(...sorted.map((entry) => entry.id.length));
+      for (const entry of sorted) {
+        const marker = billingMarker(entry);
+        out(marker === undefined ? entry.id : `${entry.id.padEnd(width)}  ${marker}`);
+      }
       return 0;
     }
     const dir = configDir(env);

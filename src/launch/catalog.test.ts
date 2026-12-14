@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { resolveCatalog } from "./catalog";
+import { billingMarker, resolveCatalog } from "./catalog";
 import { sampleConfig } from "./run-harness";
 
 test("catalog pins served entries, drops covered aliases and replaces removed tiers", () => {
@@ -100,4 +100,35 @@ test("a pinned foreign model fills its own tier only; the rest follow the served
     fable: "gpt-6.1-sol",
   });
   expect(catalog.picker.slice(0, 2).map((row) => row.model)).toEqual(["glm-5.3", "gpt-6.1-sol"]);
+});
+
+test("the picker leads each description with how the router bills the model", () => {
+  const result = resolveCatalog(sampleConfig({ pins: {} }), [
+    {
+      id: "claude-opus-5-5",
+      contextTokens: 1_000_000,
+      maxOutputTokens: 128_000,
+      billingClass: "subscription",
+    },
+    { id: "provider/metered", billingClass: "metered" },
+    { id: "provider/free", contextTokens: 128_000, billingClass: "free" },
+    { id: "provider/unknown", contextTokens: 64_000 },
+  ]);
+  expect(result.picker).toEqual([
+    {
+      model: "claude-opus-5-5",
+      label: "claude-opus-5-5",
+      description: "sub · 1M context · 128K output",
+    },
+    { model: "provider/free", label: "provider/free", description: "free · 128K context" },
+    { model: "provider/metered", label: "provider/metered", description: "metered" },
+    { model: "provider/unknown", label: "provider/unknown", description: "64K context" },
+  ]);
+});
+
+test("billingMarker names each class the router reports and nothing for an unknown one", () => {
+  expect(billingMarker({ id: "a", billingClass: "subscription" })).toBe("sub");
+  expect(billingMarker({ id: "a", billingClass: "metered" })).toBe("metered");
+  expect(billingMarker({ id: "a", billingClass: "free" })).toBe("free");
+  expect(billingMarker({ id: "a" })).toBeUndefined();
 });
