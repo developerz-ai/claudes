@@ -148,6 +148,7 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
       ["key"],
       ["statusline"],
       ["profile", "list"],
+      ["update"],
       ["--help"],
       ["-v"],
     ]) {
@@ -276,6 +277,19 @@ describe("claudes main through a real process (bun src/main.ts)", () => {
     expect(res.stdout).toBe(`${helpText("doctor")}\n`);
     expect(res.stdout).toContain("usage: claudes doctor [--live] [--profile <name>]");
     expectNoKeyMaterial(res.stdout);
+  });
+
+  test("update: its own help on stdout, and its own refusal without a config", () => {
+    const help = runMain(["update", "--help"]);
+    expect(help.status).toBe(0);
+    expect(help.stderr).toBe("");
+    expect(help.stdout).toBe(`${helpText("update")}\n`);
+    const refused = runMain(["update", "--bogus"]);
+    expect(refused.status).toBe(64);
+    expect(refused.stdout).toBe("");
+    expect(refused.stderr).toBe(
+      "claudes update: unknown argument #1\nusage: claudes update [--check]\n",
+    );
   });
 
   test("statusline checks its profile, bounds real stdin, and refuses --help", () => {

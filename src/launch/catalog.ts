@@ -41,10 +41,19 @@ function compareEntries(a: ModelEntry, b: ModelEntry): number {
   return a.id.localeCompare(b.id);
 }
 
+/** `922K`, `1M`, `1.1M`: rounded down, so a label never overstates a window. */
 function tokenLabel(tokens: number): string {
-  if (tokens % 1_000_000 === 0) return `${tokens / 1_000_000}M`;
-  if (tokens % 1_000 === 0) return `${tokens / 1_000}K`;
+  if (tokens >= 1_000_000) return `${Math.floor(tokens / 100_000) / 10}M`;
+  if (tokens >= 1_000) return `${Math.floor(tokens / 1_000)}K`;
   return String(tokens);
+}
+
+/** The router's context window for a served id; an alias without one takes its target's. */
+export function contextWindow(catalog: Catalog, id: string): number | undefined {
+  const entry = catalog.entries.get(id);
+  const target =
+    entry?.resolvedModel === undefined ? undefined : catalog.entries.get(entry.resolvedModel);
+  return entry?.contextTokens ?? target?.contextTokens;
 }
 
 const BILLING_MARKERS: Readonly<Record<BillingClass, string>> = {

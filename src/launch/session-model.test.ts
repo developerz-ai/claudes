@@ -3,11 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveCatalog } from "./catalog";
-import { buildChildEnv, WINDOW_MARKER, WINDOW_VARS } from "./env";
+import { buildChildEnv, MODEL_WINDOWS_VAR, WINDOW_MARKER, WINDOW_VARS } from "./env";
 import { sampleConfig } from "./run-harness";
 import {
   explicitModel,
-  modelEffortDefaults,
+  MIN_AUTO_COMPACT_WINDOW,
+  modelDefaults,
   readSavedModel,
   savedStatusLine,
   sessionModel,
@@ -16,12 +17,13 @@ import {
 test("custom model effort defaults cover the roster but preserve explicit choices", () => {
   const dir = mkdtempSync(join(tmpdir(), "claudes-effort-"));
   const env = { CLAUDE_CONFIG_DIR: join(dir, "user"), HOME: "/missing" };
-  const live = resolveCatalog(sampleConfig({ pins: {} }), [
+  const effortConfig = sampleConfig({ pins: {} });
+  const live = resolveCatalog(effortConfig, [
     { id: "glm-5.4" },
     { id: "provider/cheap" },
     { id: "claude-opus-5-5" },
   ]);
-  const defaults = () => modelEffortDefaults(live, env, [], dir);
+  const defaults = () => modelDefaults(effortConfig, live, env, [], dir);
   try {
     expect(defaults()).toEqual({
       "glm-5.4": { effortLevel: "medium" },
@@ -29,7 +31,7 @@ test("custom model effort defaults cover the roster but preserve explicit choice
     });
     for (const level of ["auto", "unset", "xhigh", "max"]) {
       expect(
-        modelEffortDefaults(live, { ...env, CLAUDE_CODE_EFFORT_LEVEL: level }, [], dir),
+        modelDefaults(effortConfig, live, { ...env, CLAUDE_CODE_EFFORT_LEVEL: level }, [], dir),
       ).toEqual({});
     }
     mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
@@ -45,9 +47,9 @@ test("custom model effort defaults cover the roster but preserve explicit choice
     expect(defaults()).toEqual({ "provider/cheap": { effortLevel: "medium" } });
     writeFileSync(user, JSON.stringify({ effortLevel: "high" }));
     expect(defaults()).toEqual({});
-    expect(modelEffortDefaults(live, env, ["--setting-sources=project"], dir)["glm-5.4"]).toEqual({
-      effortLevel: "medium",
-    });
+    expect(
+      modelDefaults(effortConfig, live, env, ["--setting-sources=project"], dir)["glm-5.4"],
+    ).toEqual({ effortLevel: "medium" });
     mkdirSync(join(dir, ".claude"));
     writeFileSync(join(dir, ".claude/settings.local.json"), JSON.stringify({ effortLevel: "low" }));
     rmSync(user);
@@ -91,25 +93,100 @@ test("session model preserves valid choices and pins opus only over an unserved 
   ).toBe("provider/custom");
 });
 
-test("context windows preserve shell settings and replace generated values in nested sessions", () => {
-  const tier = sessionModel(config, catalog, {}, "opus[1m]", undefined);
-  expect(tier.env).toMatchObject({ [auto]: "128000", [max]: "96000" });
-  expect(buildChildEnv(tier.env)[auto]).toBeUndefined();
-  expect(buildChildEnv(tier.env)[max]).toBeUndefined();
-  const custom = sessionModel(config, catalog, tier.env, undefined, "provider/custom");
-  expect(custom.env).toMatchObject({ [auto]: "96000", [max]: "96000" });
-  const unknown = sessionModel(config, catalog, {}, undefined, "provider/unknown");
-  expect(unknown.env[auto]).toBeUndefined();
-  expect(unknown.env[max]).toBeUndefined();
-  const override = sessionModel(
-    { ...config, maxContextTokens: 150000 },
-    catalog,
-    { [max]: "200000" },
-    undefined,
-    undefined,
-  );
+test("every sized model carries its own auto-compact window, so it follows /model", () => {
+  const dir = mkdtempSync(join(tmpdir(), "claudes-windows-"));
+  const env = { CLAUDE_CONFIG_DIR: join(dir, "user"), HOME: "/missing" };
+  const mixed = sampleConfig({ pins: {} });
+  const served = resolveCatalog(mixed, [
+    { id: "claude-opus-4-8", contextTokens: 1_000_000 },
+    { id: "gpt-6.3-astra", contextTokens: 922_000 },
+    { id: "gpt-6.2-sol", contextTokens: 872_000 },
+    { id: "glm-5.4", contextTokens: 131_072 },
+    { id: "small", contextTokens: 64_000 },
+    { id: "alias", resolvedModel: "glm-5.4" },
+    { id: "deepseek-v4" },
+  ]);
+  const defaults = (config = mixed) => modelDefaults(config, served, env, [], dir);
+  try {
+    expect(defaults()).toEqual({
+      "claude-opus-4-8": { autoCompactWindow: 1_000_000 },
+      "gpt-6.3-astra": { effortLevel: "medium", autoCompactWindow: 922_000 },
+      "gpt-6.2-sol": { effortLevel: "medium", autoCompactWindow: 872_000 },
+      "glm-5.4": { effortLevel: "medium", autoCompactWindow: 131_072 },
+      // Claude Code ignores a window under its minimum and would assume 1M instead.
+      small: { effortLevel: "medium", autoCompactWindow: MIN_AUTO_COMPACT_WINDOW },
+      alias: { effortLevel: "medium", autoCompactWindow: 131_072 },
+      // No size from the router: no window is made up, Claude Code's default stays.
+      "deepseek-v4": { effortLevel: "medium" },
+    });
+    // A profile override sizes the session through the environment instead.
+    for (const entry of Object.values(defaults({ ...mixed, maxContextTokens: 150_000 }))) {
+      expect(entry).toEqual({ effortLevel: "medium" });
+    }
+    // The developer's own /autocompact choice for a model is left to win.
+    mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+    const user = join(env.CLAUDE_CONFIG_DIR, "settings.json");
+    writeFileSync(
+      user,
+      JSON.stringify({ modelSettings: { "gpt-6.3-astra": { autoCompactWindow: 300_000 } } }),
+    );
+    expect(defaults()["gpt-6.3-astra"]).toEqual({ effortLevel: "medium" });
+    expect(defaults()["gpt-6.2-sol"]?.autoCompactWindow).toBe(872_000);
+    // So is a window they set for every model, in either spelling.
+    for (const saved of [
+      { autoCompactWindow: 400_000 },
+      { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" } },
+    ]) {
+      writeFileSync(user, JSON.stringify(saved));
+      expect(defaults()["claude-opus-4-8"]).toBeUndefined();
+      expect(defaults()["gpt-6.3-astra"]).toEqual({ effortLevel: "medium" });
+    }
+    // An effort choice does not switch the windows off, nor the reverse.
+    writeFileSync(user, JSON.stringify({ effortLevel: "high" }));
+    expect(defaults()["gpt-6.3-astra"]).toEqual({ autoCompactWindow: 922_000 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the environment carries only whole-session windows: the shell's and the profile override", () => {
+  // The router's windows are per model, so no launch model's size is pinned for the session.
+  for (const launch of ["opus[1m]", "provider/custom", "provider/unknown"]) {
+    const session = sessionModel(config, catalog, {}, undefined, launch);
+    expect(session.env[auto]).toBeUndefined();
+    expect(session.env[max]).toBeUndefined();
+    expect(session.env[WINDOW_MARKER]).toBe("");
+    expect(JSON.parse(session.env[MODEL_WINDOWS_VAR] ?? "")).toEqual({
+      "claude-opus-4-6": 128000,
+      "provider/custom": 96000,
+      "provider/unknown": null,
+    });
+  }
+  expect(sessionModel(config, catalog, {}, "opus[1m]", undefined).window).toEqual({
+    tokens: 128000,
+    source: "router catalog",
+  });
+  expect(sessionModel(config, catalog, {}, undefined, "provider/custom").window).toEqual({
+    tokens: 96000,
+    source: "router catalog",
+  });
+  expect(sessionModel(config, catalog, {}, undefined, "provider/unknown").window).toBeUndefined();
+  const shell = sessionModel(config, catalog, { [auto]: "180000" }, undefined, "provider/custom");
+  expect(shell.env).toMatchObject({ [auto]: "180000", [WINDOW_MARKER]: "" });
+  expect(shell.window).toEqual({ tokens: 180000, source: "shell" });
+  expect(buildChildEnv(shell.env)[auto]).toBe("180000");
+
+  const overridden = { ...config, maxContextTokens: 150000 };
+  const override = sessionModel(overridden, catalog, { [max]: "200000" }, undefined, undefined);
   expect(override.env).toMatchObject({ [auto]: "150000", [max]: "200000", [WINDOW_MARKER]: auto });
+  expect(override.env[MODEL_WINDOWS_VAR]).toBe("{}");
+  expect(override.window).toEqual({ tokens: 150000, source: "profile override" });
   expect(buildChildEnv(override.env)[max]).toBe("200000");
+  expect(buildChildEnv(override.env)[auto]).toBeUndefined();
+  // A nested launch replaces the outer launch's generated value, not the shell's.
+  const nested = sessionModel(config, catalog, override.env, undefined, undefined);
+  expect(nested.env[auto]).toBeUndefined();
+  expect(nested.env[max]).toBe("200000");
 });
 
 test("reads the configured user settings without writing them", () => {

@@ -3,6 +3,7 @@ import { realKeyDeps, runKey } from "./commands/key";
 import { runLogin } from "./commands/login";
 import { runProfile } from "./commands/profile";
 import { realStatuslineDeps, runStatusline } from "./commands/statusline";
+import { realUpdateDeps, runUpdate } from "./commands/update";
 import { dispatch } from "./dispatch";
 import { helpText } from "./help";
 import { realRunDeps, run } from "./launch/run";
@@ -30,6 +31,9 @@ async function main(argv: string[]): Promise<void> {
     }
     if (result.word === "doctor") {
       process.exit(await runDoctor(argv.slice(1), realDoctorDeps()));
+    }
+    if (result.word === "update") {
+      process.exit(await runUpdate(argv.slice(1), realUpdateDeps()));
     }
     if (result.word === "profile" || result.word === "use") {
       const args = result.word === "use" ? argv : argv.slice(1);

@@ -49,6 +49,13 @@ export const WINDOW_VARS = [
   "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
 ] as const;
 
+/**
+ * The router's window per model id, as JSON, for `claudes statusline`: Claude
+ * Code's status-line payload carries its own assumed window for a model it
+ * does not recognise, not the router's.
+ */
+export const MODEL_WINDOWS_VAR = "CLAUDES_MODEL_WINDOWS";
+
 export function inheritedWindow(
   parentEnv: Env,
   name: (typeof WINDOW_VARS)[number],

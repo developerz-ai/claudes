@@ -35,7 +35,8 @@ const rows = readmeRefusalRows();
 describe("README refusals table", () => {
   test("the table parses the documented exit codes", () => {
     expect(rows.map((row) => row.exit)).toEqual([
-      64, 64, 127, 64, 64, 64, 64, 64, 64, 64, 64, 64, 69, 69, 69, 77, 78, 127, 1, 64, 64,
+      64, 64, 127, 64, 64, 64, 64, 64, 64, 64, 64, 64, 69, 69, 69, 77, 78, 127, 1, 64, 64, 64, 64,
+      69, 127, 1, 1,
     ]);
   });
 
@@ -564,6 +565,11 @@ const ENV_NAMES_OUTSIDE_THE_LISTS: ReadonlyArray<{
     name: "CLAUDES_GENERATED_WINDOWS",
     file: "src/launch/env.ts",
     owned: /"CLAUDES_GENERATED_WINDOWS"/,
+  },
+  {
+    name: "CLAUDES_MODEL_WINDOWS",
+    file: "src/launch/env.ts",
+    owned: /"CLAUDES_MODEL_WINDOWS"/,
   },
   { name: "CLAUDES_PROFILE", file: "src/config/profile.ts", owned: /env\.CLAUDES_PROFILE\b/ },
   {

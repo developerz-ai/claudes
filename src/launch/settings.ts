@@ -3,7 +3,7 @@ import { DEFAULT_PROFILE } from "../config/profile";
 import type { Config } from "../config/schema";
 import type { Catalog, PickerOption } from "./catalog";
 import { PROVIDER_SWITCHES } from "./provider-switches";
-import type { SessionModel } from "./session-model";
+import type { ModelDefault, SessionModel } from "./session-model";
 import { denyRules, disabledEnv } from "./unsupported";
 
 /** Where the running claudes lives, so apiKeyHelper can call back into it. */
@@ -14,7 +14,7 @@ export interface SelfPaths {
 
 export interface Settings {
   readonly model?: string;
-  readonly modelSettings?: Readonly<Record<string, { readonly effortLevel: "medium" }>>;
+  readonly modelSettings?: Readonly<Record<string, ModelDefault>>;
   readonly modelPicker?: {
     readonly replaceBuiltInOptions: true;
     readonly options: readonly PickerOption[];
@@ -253,7 +253,8 @@ export function buildSettings(
   launch?: {
     readonly catalog: Catalog;
     readonly model: SessionModel;
-    readonly effortDefaults?: Settings["modelSettings"];
+    /** Per-model effort and auto-compact window defaults; they follow `/model`. */
+    readonly modelDefaults?: Settings["modelSettings"];
     /** Skip every permission prompt, as `claude --dangerously-skip-permissions` does. */
     readonly bypassPermissions?: boolean;
     /** The router's version from the pre-launch check; it decides what stays turned off. */
@@ -307,9 +308,9 @@ export function buildSettings(
   }
   return {
     ...(launch?.model.model === undefined ? {} : { model: launch.model.model }),
-    ...(launch?.effortDefaults === undefined || Object.keys(launch.effortDefaults).length === 0
+    ...(launch?.modelDefaults === undefined || Object.keys(launch.modelDefaults).length === 0
       ? {}
-      : { modelSettings: launch.effortDefaults }),
+      : { modelSettings: launch.modelDefaults }),
     ...(picker === undefined || picker.length === 0
       ? {}
       : {

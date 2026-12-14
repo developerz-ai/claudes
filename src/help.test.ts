@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { USAGE as DOCTOR_USAGE } from "./commands/doctor";
 import { USAGE as LOGIN_USAGE } from "./commands/login-args";
+import { USAGE as UPDATE_USAGE } from "./commands/update";
 import { HELP_SCOPES, type HelpScope } from "./dispatch";
 import { HELP_FLAGS, HELP_SCOPE_FLAGS, HELP_TEXTS, helpText } from "./help";
 import { KEY } from "./test-support/fixtures";
@@ -34,6 +35,7 @@ const EXPECTED_SCOPE_FLAGS: Readonly<Record<HelpScope, readonly string[]>> = {
   ],
   login: ["--url", "--opus", "--sonnet", "--haiku", "--fable", "--profile"],
   doctor: ["--live", "--profile"],
+  update: ["--check"],
 };
 
 /**
@@ -85,6 +87,7 @@ describe("help output", () => {
     // output only quotes it, so the two can never say different things.
     expect(HELP_TEXTS.login.startsWith(LOGIN_USAGE)).toBe(true);
     expect(HELP_TEXTS.doctor.startsWith(DOCTOR_USAGE)).toBe(true);
+    expect(HELP_TEXTS.update.startsWith(UPDATE_USAGE)).toBe(true);
   });
 
   test("no help output carries router-key material", () => {

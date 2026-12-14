@@ -95,6 +95,7 @@ function expectedEnvKeys(parentOnly: readonly string[]): string[] {
     "ANTHROPIC_DEFAULT_FABLE_MODEL",
     "ANTHROPIC_MODEL",
     "CLAUDES_GENERATED_WINDOWS",
+    "CLAUDES_MODEL_WINDOWS",
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
     ...Object.keys(disabledEnv()),
     "ANTHROPIC_AUTH_TOKEN",
@@ -369,7 +370,11 @@ test("launch installs the current picker and replaces a retired saved model with
   const next = await launch();
   expect(next.model).toBe("opus");
   expect(next.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe(liveId);
-  expect(next.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("128000");
+  // The router's window rides with the model, not with the session's environment.
+  expect(next.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+  expect(next.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBeUndefined();
+  expect(next.modelSettings).toEqual({ [liveId]: { autoCompactWindow: 128000 } });
+  expect(next.env.CLAUDES_MODEL_WINDOWS).toBe(JSON.stringify({ [liveId]: 128000 }));
   expect(next.modelPicker?.options).toEqual([
     { model: liveId, label: liveId, description: "128K context" },
   ]);

@@ -13,7 +13,7 @@ describe("dispatch", () => {
   });
 
   test("reserved words are claimed only as the first argument", () => {
-    for (const word of ["login", "doctor", "key", "statusline"] as const) {
+    for (const word of ["login", "doctor", "key", "statusline", "update"] as const) {
       expect(dispatch([word])).toEqual({ kind: "reserved", word });
     }
     expect(dispatch(["login", "--version"])).toEqual({ kind: "reserved", word: "login" });
@@ -28,9 +28,15 @@ describe("dispatch", () => {
     expect(dispatch(["--help"])).toEqual({ kind: "help", scope: "top" });
   });
 
-  test("login --help and doctor --help ask for the command's own help", () => {
+  test("login, doctor and update --help ask for the command's own help", () => {
     expect(dispatch(["login", "--help"])).toEqual({ kind: "help", scope: "login" });
     expect(dispatch(["doctor", "--help"])).toEqual({ kind: "help", scope: "doctor" });
+    expect(dispatch(["update", "--help"])).toEqual({ kind: "help", scope: "update" });
+  });
+
+  test("update is claudes' own; upgrade still reaches Claude Code", () => {
+    expect(dispatch(["update", "--check"])).toEqual({ kind: "reserved", word: "update" });
+    expect(dispatch(["upgrade"])).toEqual({ kind: "passthrough", args: ["upgrade"] });
   });
 
   test("key --help still reaches the key command, which refuses every argument", () => {
@@ -100,6 +106,7 @@ describe("dispatch", () => {
       ["statusline"],
       ["profile", "list"],
       ["use", "work"],
+      ["update"],
       ["--help"],
       ["--version"],
       ["-v"],

@@ -85,7 +85,7 @@ claudes --version
 
 `bin/setup` installs the pinned dependencies; `bin/check` checks the project
 and builds the executable before the local global install. The final command
-exits 0 and prints the version in `package.json` (currently 0.5.1).
+exits 0 and prints the version in `package.json` (currently 0.6.0).
 Then run `claudes login --url <your router URL>` as described above; Claude
 Code (`claude`) must also be installed and on `PATH` to launch sessions.
 
@@ -99,6 +99,7 @@ claudes -p "..."         # non-interactive print mode
 claudes --model opus     # or sonnet / haiku
 claudes --version        # or -v
 claudes --help           # what claudes itself accepts
+claudes update           # install the latest claudes
 ```
 
 `--model` takes the tier names `opus|sonnet|haiku|fable` (fable when the
@@ -116,7 +117,7 @@ restricted mode refuses bypass. Features the router cannot serve stay denied in
 every mode.
 
 `claudes` itself owns these first arguments: `login`, `doctor`, `key`,
-`statusline`, `profile` (also `use`), `--version` (`-v`), `--help` and
+`statusline`, `update`, `profile` (also `use`), `--version` (`-v`), `--help` and
 `--profile <name>`.
 
 Management commands such as `logs`, `attach`, `mcp`, `plugin`, `auth` and `-h`
@@ -138,7 +139,7 @@ exit 64.
 Every routed session gets a status line from claudes: the router profile (when
 it is not `default`), the model id, the session's effort level, a fast-mode
 marker, and a bar of the context in use as a percentage of the auto-compact
-window, with the latest input and cache tokens over the model's full window — for example
+window, with the latest input and cache tokens over the model's window (the router's size, `?` when it reports none) — for example
 `[work] · glm-5.4 · effort:medium · ▓▓░░░░░░░░ 21% 48.2k/1M`. It is the
 `statusLine` entry of the generated settings. Each refresh runs
 `claudes statusline --profile <name>`, which reads Claude Code's status-line
@@ -150,6 +151,28 @@ A status-line command of your own in `~/.claude/settings.json` (or
 `.claude/settings.local.json` is left in place instead, when that settings source is enabled. Claude Code runs no status line in `-p` runs, and none until you
 have accepted the workspace trust dialog.
 
+### Updating
+
+`claudes update` updates claudes itself. It asks the npm registry for the
+latest published version, installs exactly that version with the package
+manager that installed the running copy (`npm install -g` or
+`bun install -g`), and then checks that the installed copy reports it. When
+the latest version is already installed it says so and exits 0; it never
+downgrades. `claudes update --check` only reports whether a newer version is
+published, and exits 0 either way. Nothing is checked or updated unless you
+run the command.
+
+It needs no router and no login, and the package manager runs without your
+router key or Anthropic credentials in its environment. The registry request
+ignores `HTTPS_PROXY` unless you set `NODE_USE_ENV_PROXY=1`. From a checkout, a
+linked build (`npm i -g .`), pnpm, yarn or an npm prefix that the `npm` on
+`PATH` does not use, it installs nothing and prints the commands to run by
+hand instead.
+
+`claudes update` does not update Claude Code, and no longer passes through to
+it: run `claude update` for that. `claudes upgrade`, Claude Code's other
+spelling of the same command, still passes through.
+
 ### Router profiles
 
 Create a named profile with `claudes login --profile work --url <router>`.
@@ -160,7 +183,7 @@ pin.
 
 A leading `claudes --profile work` selects that router for one session.
 It applies only to a session: in front of `login`, `doctor`, `key`,
-`statusline`, `profile`, `--version` or `--help` it is refused with exit 64 instead of
+`statusline`, `update`, `profile`, `--version` or `--help` it is refused with exit 64 instead of
 sending the word to Claude Code as a prompt. Move the flag after `login`,
 `doctor` or `key` (`claudes doctor --profile work`), switch the active
 profile with `claudes use work` (also `claudes profile use work`), and drop it for `--help` and
@@ -229,21 +252,27 @@ An unserved saved model falls back to the opus tier for this session. An
 explicit unlisted `--model` is passed through with a note. Claude Code saves
 model choices in its own settings when you ask it to persist the choice.
 
-A session auto-compacts at 70% of its context window
+A session auto-compacts at 70% of its context window, less the 20K Claude Code
+reserves for the reply
 (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70` in the generated settings), so long runs
 on smaller windows keep room for the compaction turn. Export your own
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (a whole number from 1 to 100) to change
 it: the generated settings then pin your value, so a user or project settings
 file cannot override it. Any other value is ignored and 70 is used.
 
-Context windows use the router's reported size for the launch model.
-A configured `maxContextTokens` overrides that size, and shell overrides
-take precedence. These controls apply for the whole session. After
-`/model`, Claude Code can apply a smaller built-in limit, but it cannot
-pick up a new router limit until the next launch. For recognized models,
-Claude Code 2.1.331 clamps the auto-compact window to at least 100K and
-caps it at the model's own window. For example, a 64K router limit for a
-recognized model cannot be enforced by these settings.
+Context windows are per model. For every served model the router gives a size
+for, the generated settings carry `modelSettings.<id>.autoCompactWindow`, so
+`/context`, the status line and auto-compaction follow a `/model` switch, and a
+subagent on another model gets that model's window. For a model listed without
+a size claudes sets nothing: Claude Code assumes its own default (1M in
+2.1.346) and the status line shows `?`. A configured `maxContextTokens` sizes
+every model instead, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or
+`CLAUDE_CODE_MAX_CONTEXT_TOKENS` from your shell take precedence. A window you
+saved yourself in Claude Code's settings wins too.
+
+Claude Code has limits of its own: it never goes past the window it knows for a
+Claude model, assumes at most 1M for any other, and ignores a window under
+100K, so claudes sends 100K for a smaller model.
 
 ### Effort defaults
 
@@ -410,6 +439,12 @@ use.
 | 1    | `claudes doctor` had at least one FAIL                                                                                    | (the FAIL lines themselves)                                                                                                                                                                                                                                                                                      |
 | 64   | `claudes doctor` got an unsupported argument; `--help` is only accepted on its own, where it prints the usage and exits 0 | `claudes doctor: unknown argument #1\nusage: claudes doctor [--live] [--profile <name>]`                                                                                                                                                                                                                         |
 | 64   | `claudes login` ran without `--url` and the profile has no saved URL                                                      | `usage: claudes login [--profile <name>] [--url <router-url>] [--opus <model-id>] [--sonnet <model-id>] [--haiku <model-id>] [--fable <model-id>]\n\nThe router key is read from the "Router key: " prompt, or from the first line of\nstdin when it is piped; it is never accepted as a command-line argument.` |
+| 64   | `claudes update` got an argument other than `--check`                                                                     | `claudes update: unknown argument #1\nusage: claudes update [--check]`                                                                                                                                                                                                                                           |
+| 64   | `claudes update` cannot tell whether npm or bun installed this copy: a checkout, a linked build, another manager          | `claudes update: cannot tell which package manager installed this copy; update it with the one that did: npm install -g @developerz.ai/claudes@<version> or bun install -g @developerz.ai/claudes@<version>`                                                                                                     |
+| 69   | `claudes update` got no usable version from the npm registry                                                              | `claudes update: could not read the latest version from the npm registry (<name>)`                                                                                                                                                                                                                               |
+| 127  | `claudes update`: the package manager that installed claudes is missing from `PATH`                                       | `claudes update: <name> not found on PATH; once it is, run: <name> install -g @developerz.ai/claudes@<version>`                                                                                                                                                                                                  |
+| 1    | `claudes update`: the package manager's install failed                                                                    | `claudes update: the install failed; run it by hand: <name> install -g @developerz.ai/claudes@<version>`                                                                                                                                                                                                         |
+| 1    | `claudes update`: the installed copy does not report the new version                                                      | `claudes update: <name> finished, but the installed claudes does not report version <version>`                                                                                                                                                                                                                   |
 
 The seven known provider switches (`CLAUDE_CODE_USE_BEDROCK` and friends) are
 not a launch refusal: they are stripped from the child environment and pinned off
@@ -556,8 +591,9 @@ and it is never taken from the environment or from the command line.
 | `HOME`                                   | The fallback base for the config directory: `$HOME/.config/claudes`.                                                                                                                                                                                 | No default: a relative `HOME` is ignored, and without an absolute `XDG_CONFIG_HOME` or `HOME` the commands that need the config directory refuse with exit 78; `claudes doctor` reports the config as a FAIL and exits 1, and `--version` exits 0.                                   |
 | `PATH`                                   | Where `claudes` looks for the `claude` executable it launches.                                                                                                                                                                                       | No default: without `claude` on `PATH` the session does not start (exit 127).                                                                                                                                                                                                        |
 | `CLAUDE_CONFIG_DIR`                      | Claude Code settings directory, used to read the saved model and by the `claudes doctor` conflicts check. A relative value is resolved against the working directory, as Claude Code does.                                                           | Defaults to `$HOME/.claude`.                                                                                                                                                                                                                                                         |
-| `CLAUDE_CODE_AUTO_COMPACT_WINDOW`        | Overrides the launch model's auto-compact window.                                                                                                                                                                                                    | Defaults to the router's known context window.                                                                                                                                                                                                                                       |
-| `CLAUDE_CODE_MAX_CONTEXT_TOKENS`         | Overrides Claude Code's context limit for custom models.                                                                                                                                                                                             | Defaults to the resolved context window.                                                                                                                                                                                                                                             |
+| `CLAUDE_CODE_AUTO_COMPACT_WINDOW`        | Overrides every model's auto-compact window for the session.                                                                                                                                                                                         | Unset by default: each model has its own window.                                                                                                                                                                                                                                     |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS`         | Overrides Claude Code's context limit for custom models.                                                                                                                                                                                             | Unset by default.                                                                                                                                                                                                                                                                    |
+| `CLAUDES_MODEL_WINDOWS`                  | Internal: the router's window per model id, for `claudes statusline`.                                                                                                                                                                                | Written into the generated settings at every launch.                                                                                                                                                                                                                                 |
 | `CLAUDES_GENERATED_WINDOWS`              | Internal marker naming windows supplied by an outer launch.                                                                                                                                                                                          | Set by the launcher for nested sessions.                                                                                                                                                                                                                                             |
 | `CLAUDES_PROFILE`                        | Selects a router profile for login, doctor and routed launches.                                                                                                                                                                                      | Unset uses the active profile. An explicitly empty value is invalid.                                                                                                                                                                                                                 |
 | `CLAUDES_PREFLIGHT_TIMEOUT_MS`           | How long the router's pre-launch check waits, in milliseconds.                                                                                                                                                                                       | 1500. Any value that is not an integer from 1 to 2147483647 is ignored.                                                                                                                                                                                                              |

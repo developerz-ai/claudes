@@ -2,6 +2,7 @@ import { loadConfig } from "../config/load";
 import type { Env } from "../config/paths";
 import { DEFAULT_PROFILE, validProfileName } from "../config/profile";
 import { keyFragmentOffset, ROUTER_KEY_PREFIX } from "../config/schema";
+import { MODEL_WINDOWS_VAR } from "../launch/env";
 
 const USAGE = "usage: claudes statusline [--profile <name>]";
 
@@ -56,7 +57,11 @@ export function tokenLabel(tokens: number): string {
  * fast-mode marker, a context bar with the percentage of the auto-compact
  * window in use, and the tokens behind it over the context window.
  */
-export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): string {
+export function renderStatusLine(
+  payload: unknown,
+  profile = DEFAULT_PROFILE,
+  windows: Readonly<Record<string, unknown>> = {},
+): string {
   const segments: string[] = [];
   const root = record(payload);
   const model = record(root.model).id;
@@ -84,10 +89,10 @@ export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): s
     )
       ? (counts as number[]).reduce((sum, value) => sum + value, 0)
       : undefined;
-    const size = finite(context.context_window_size);
+    const size = windowLabel(finite(context.context_window_size), model, windows);
     const detail =
-      tokens !== undefined && Number.isFinite(tokens) && size !== undefined && size > 0
-        ? ` ${tokenLabel(tokens)}/${tokenLabel(size)}`
+      tokens !== undefined && Number.isFinite(tokens) && size !== undefined
+        ? ` ${tokenLabel(tokens)}/${size}`
         : "";
     segments.push(`${barColor(clamped)}${bar}${RESET} ${Math.round(clamped)}%${detail}`);
   }
@@ -97,7 +102,36 @@ export function renderStatusLine(payload: unknown, profile = DEFAULT_PROFILE): s
   return segments.join(" · ");
 }
 
+/**
+ * The model's window, as a label. Claude Code reports the window it assumes,
+ * which for a model it does not recognise is its own default, not the
+ * router's: the launcher's per-model windows correct that. The smaller of the
+ * two is shown, because Claude Code never works past its own figure; a model
+ * the router lists without a size is shown as `?`, never as an assumed number.
+ */
+function windowLabel(
+  reported: number | undefined,
+  model: unknown,
+  windows: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const routed = typeof model === "string" && Object.hasOwn(windows, model) ? windows[model] : 0;
+  if (routed === null) return "?";
+  const sizes = [reported, finite(routed)].filter((size) => size !== undefined && size > 0);
+  return sizes.length === 0 ? undefined : tokenLabel(Math.min(...(sizes as number[])));
+}
+
+/** The launcher's per-model windows from the session environment; anything else is no windows. */
+function parseWindows(text: string | undefined): Record<string, unknown> {
+  try {
+    return record(JSON.parse(text ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
 export interface StatuslineDeps {
+  /** The launcher's per-model windows (`CLAUDES_MODEL_WINDOWS`), as the session environment carries them. */
+  readonly windows?: string;
   /**
    * The selected profile's key, or undefined when its config cannot be
    * loaded. The key is read for one reason: to check the line this command
@@ -150,7 +184,7 @@ export async function runStatusline(
     const payload: unknown = JSON.parse(text);
     const id = record(record(payload).model).id;
     if (typeof id === "string" && id.includes(ROUTER_KEY_PREFIX)) return 0;
-    const line = renderStatusLine(payload, profile);
+    const line = renderStatusLine(payload, profile, parseWindows(deps.windows));
     if (line !== "" && keyFragmentOffset(line, key) === undefined) deps.stdout(`${line}\n`);
   } catch {
     // Nothing usable came in, or stdout went away with the session: no line to print.
@@ -192,6 +226,7 @@ async function readStdin(): Promise<string | undefined> {
 
 export function realStatuslineDeps(env: Env = process.env): StatuslineDeps {
   return {
+    windows: env[MODEL_WINDOWS_VAR],
     key: (profile) => {
       const loaded = loadConfig(env, profile);
       return loaded.ok ? loaded.config.key : undefined;

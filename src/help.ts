@@ -1,5 +1,5 @@
 /**
- * claudes' own help output: the top-level help, and the help of the two
+ * claudes' own help output: the top-level help, and the help of the
  * commands that have one. The usage strings are the commands' own — imported,
  * never retyped — so the help text and the refusal a command prints cannot
  * drift apart.
@@ -7,6 +7,7 @@
 
 import { DOCTOR_FLAGS, USAGE as DOCTOR_USAGE } from "./commands/doctor";
 import { LOGIN_FLAGS, USAGE as LOGIN_USAGE } from "./commands/login-args";
+import { UPDATE_FLAGS, USAGE as UPDATE_USAGE } from "./commands/update";
 import { HELP_FLAG, type HelpScope, VERSION_FLAGS } from "./dispatch";
 
 /**
@@ -33,6 +34,7 @@ export const HELP_SCOPE_FLAGS: Readonly<Record<HelpScope, readonly string[]>> = 
   top: HELP_FLAGS,
   login: LOGIN_FLAGS,
   doctor: DOCTOR_FLAGS,
+  update: UPDATE_FLAGS,
 };
 
 const TOP_HELP = `usage: claudes [--version | --help] [claude arguments]
@@ -64,8 +66,9 @@ Commands:
   statusline       print a routed session's status line for Claude Code
   profile          list, use or remove profiles, or list a profile's models
   use <name>       set the router profile for new sessions
+  update           install the latest claudes (claude update updates Claude Code)
 
-claudes login --help and claudes doctor --help print a command's own help.`;
+claudes login, doctor and update each print their own help with --help.`;
 
 const LOGIN_HELP = `${LOGIN_USAGE}
 
@@ -79,11 +82,19 @@ const DOCTOR_HELP = `${DOCTOR_USAGE}
 router quota and only asks the router for its health and model list. Doctor
 exits 1 when a check FAILed.`;
 
+const UPDATE_HELP = `${UPDATE_USAGE}
+
+Installs the latest published claudes with the package manager, npm or bun,
+that installed this copy, then checks the version it left. --check only says
+whether a newer version is published. Claude Code itself updates separately:
+run claude update.`;
+
 /** Every help output, by scope. */
 export const HELP_TEXTS: Readonly<Record<HelpScope, string>> = {
   top: TOP_HELP,
   login: LOGIN_HELP,
   doctor: DOCTOR_HELP,
+  update: UPDATE_HELP,
 };
 
 /** The help output of a scope. */

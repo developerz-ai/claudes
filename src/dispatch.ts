@@ -1,7 +1,15 @@
 import { validProfileName } from "./config/profile";
 
 /** Subcommands the launcher will own itself; everything else is passed through to `claude`. */
-const RESERVED_WORDS = ["login", "doctor", "key", "profile", "use", "statusline"] as const;
+const RESERVED_WORDS = [
+  "login",
+  "doctor",
+  "key",
+  "profile",
+  "use",
+  "statusline",
+  "update",
+] as const;
 
 export const VERSION_FLAGS = ["--version", "-v"] as const;
 
@@ -9,7 +17,7 @@ export const VERSION_FLAGS = ["--version", "-v"] as const;
 export const HELP_FLAG = "--help";
 
 /** The help outputs claudes has: the top level, and the commands with their own. */
-export const HELP_SCOPES = ["top", "login", "doctor"] as const;
+export const HELP_SCOPES = ["top", "login", "doctor", "update"] as const;
 
 /** One help output's scope. */
 export type HelpScope = (typeof HELP_SCOPES)[number];
@@ -47,6 +55,7 @@ const COMMAND_HELP_SCOPES: Readonly<Record<ReservedWord, HelpScope | undefined>>
   profile: undefined,
   use: undefined,
   statusline: undefined,
+  update: "update",
 };
 
 /**
