@@ -132,3 +132,38 @@ test("billingMarker names each class the router reports and nothing for an unkno
   expect(billingMarker({ id: "a", billingClass: "free" })).toBe("free");
   expect(billingMarker({ id: "a" })).toBeUndefined();
 });
+
+test("billingMarker shows every class a mixed model may be billed by, else the single class", () => {
+  expect(
+    billingMarker({
+      id: "a",
+      billingClass: "subscription",
+      billingClasses: ["subscription", "metered"],
+    }),
+  ).toBe("sub+metered");
+  expect(billingMarker({ id: "a", billingClasses: ["subscription", "metered", "free"] })).toBe(
+    "sub+metered+free",
+  );
+  expect(billingMarker({ id: "a", billingClass: "metered", billingClasses: ["metered"] })).toBe(
+    "metered",
+  );
+  expect(billingMarker({ id: "a", billingClass: "subscription" })).toBe("sub");
+});
+
+test("the picker shows a metered fallback behind a subscription", () => {
+  const result = resolveCatalog(sampleConfig({ pins: {} }), [
+    {
+      id: "claude-opus-5-5",
+      contextTokens: 1_000_000,
+      billingClass: "subscription",
+      billingClasses: ["subscription", "metered"],
+    },
+  ]);
+  expect(result.picker).toEqual([
+    {
+      model: "claude-opus-5-5",
+      label: "claude-opus-5-5",
+      description: "sub+metered · 1M context",
+    },
+  ]);
+});

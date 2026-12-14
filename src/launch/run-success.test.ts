@@ -382,9 +382,19 @@ test("an unknown or absent billing_class launches with no marker on that model",
       ? healthyFetch(url, init)
       : Response.json({
           data: [
-            { id: "claude-opus-5-5", max_input_tokens: 128000, billing_class: "subscription" },
-            { id: "provider/next", max_input_tokens: 64000, billing_class: `prepaid-${KEY}` },
-            { id: "provider/odd", billing_class: { tier: 1 } },
+            {
+              id: "claude-opus-5-5",
+              max_input_tokens: 128000,
+              billing_class: "subscription",
+              billing_classes: ["subscription", "metered"],
+            },
+            {
+              id: "provider/next",
+              max_input_tokens: 64000,
+              billing_class: `prepaid-${KEY}`,
+              billing_classes: [`prepaid-${KEY}`],
+            },
+            { id: "provider/odd", billing_class: { tier: 1 }, billing_classes: { tier: 1 } },
             { id: "provider/plain" },
           ],
         });
@@ -400,7 +410,11 @@ test("an unknown or absent billing_class launches with no marker on that model",
   assertNoKeyFragment(h.err.join(""), KEY);
   const settings = JSON.parse(text) as Settings;
   expect(settings.modelPicker?.options).toEqual([
-    { model: "claude-opus-5-5", label: "claude-opus-5-5", description: "sub · 128K context" },
+    {
+      model: "claude-opus-5-5",
+      label: "claude-opus-5-5",
+      description: "sub+metered · 128K context",
+    },
     { model: "provider/next", label: "provider/next", description: "64K context" },
     { model: "provider/odd", label: "provider/odd" },
     { model: "provider/plain", label: "provider/plain" },

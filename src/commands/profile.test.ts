@@ -98,7 +98,11 @@ describe("runProfile", () => {
         Response.json({
           data: [
             { id: "free", billing_class: "free" },
-            { id: "claude-opus-5-5", billing_class: "subscription" },
+            {
+              id: "claude-opus-5-5",
+              billing_class: "subscription",
+              billing_classes: ["subscription", "metered"],
+            },
             { id: "gpt-6.2-sol", billing_class: "metered" },
             { id: "provider/next", billing_class: "prepaid" },
             { id: "provider/plain" },
@@ -107,7 +111,7 @@ describe("runProfile", () => {
       ),
     ).toBe(0);
     expect(out).toEqual([
-      "claude-opus-5-5  sub",
+      "claude-opus-5-5  sub+metered",
       "free             free",
       "gpt-6.2-sol      metered",
       "provider/next",

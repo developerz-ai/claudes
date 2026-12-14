@@ -756,6 +756,38 @@ test("models keeps a known billing_class and drops an unknown or absent one", as
   ]);
 });
 
+test("models keeps a known billing_classes set in spend order and drops a malformed one", async () => {
+  const { fetchImpl } = stubFetch({
+    modelsBody: JSON.stringify({
+      data: [
+        {
+          id: "mixed",
+          billing_class: "subscription",
+          billing_classes: ["subscription", "metered"],
+        },
+        { id: "reordered", billing_classes: ["free", "metered", "metered"] },
+        { id: "one", billing_classes: ["free"] },
+        { id: "future", billing_class: "metered", billing_classes: ["metered", "prepaid"] },
+        { id: "empty", billing_classes: [] },
+        { id: "string", billing_classes: "subscription" },
+        { id: "numbers", billing_classes: [1, 2] },
+        { id: "older", billing_class: "subscription" },
+      ],
+    }),
+  });
+  const rows = await models(BASE, KEY, fetchImpl);
+  expect(rows.map((row) => [row.id, row.billingClass, row.billingClasses])).toEqual([
+    ["mixed", "subscription", ["subscription", "metered"]],
+    ["reordered", undefined, ["metered", "free"]],
+    ["one", undefined, ["free"]],
+    ["future", "metered", undefined],
+    ["empty", undefined, undefined],
+    ["string", undefined, undefined],
+    ["numbers", undefined, undefined],
+    ["older", "subscription", undefined],
+  ]);
+});
+
 test("models parses both size dialects and withholds hostile catalog fields", async () => {
   const fragment = KEY.slice(-8);
   const { fetchImpl } = stubFetch({

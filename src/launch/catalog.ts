@@ -53,8 +53,14 @@ const BILLING_MARKERS: Readonly<Record<BillingClass, string>> = {
   free: "free",
 };
 
-/** The short word for how the router bills a model; undefined when it did not say. */
+/**
+ * How the router may bill a model: every class it reports (`sub+metered`),
+ * else the single class an older router sends, else undefined.
+ */
 export function billingMarker(entry: ModelEntry): string | undefined {
+  if (entry.billingClasses !== undefined) {
+    return entry.billingClasses.map((billing) => BILLING_MARKERS[billing]).join("+");
+  }
   return entry.billingClass === undefined ? undefined : BILLING_MARKERS[entry.billingClass];
 }
 
