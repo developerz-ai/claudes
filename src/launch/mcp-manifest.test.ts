@@ -238,6 +238,24 @@ describe("parseManifest: a refused list", () => {
     }
   });
 
+  test("a string still encoded after the last round scanned refuses the whole list", () => {
+    const body = percentEncoded(KEY.slice(ROUTER_KEY_PREFIX.length));
+    // Encoded four times: three rounds still leave escapes the host decodes.
+    const fourTimes = body.replaceAll("%", "%252525");
+    for (const url of [`https://k.example/${fourTimes}`, "https://k.example/%2525252541"]) {
+      const parse = parseManifest(hiddenFromRawScan(manifest({ k: { url } })), KEY);
+      expect(refused(parse)).toBe(
+        "it nests percent-encoding too deeply to be checked for router key material",
+      );
+      assertNoKeyFragment(printed(parse), KEY);
+    }
+    // Three rounds deep still settles inside the limit and is accepted.
+    const threeDeep = "https://k.example/%252541";
+    expect(accepted(parseManifest(manifest({ k: { url: threeDeep } }), KEY)).servers).toHaveLength(
+      1,
+    );
+  });
+
   test("an ordinary escape is not mistaken for key material", () => {
     const url = "https://k.example/a%20b/%7Euser?q=%41%42";
     const text = `{"version":1,"servers":{"k":{"url":"${url}","oauth":{"clientId":"\\u0061.1"}}}}`;
