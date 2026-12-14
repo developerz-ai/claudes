@@ -85,6 +85,12 @@ export interface ModelEntry {
   readonly maxOutputTokens?: number;
   readonly resolvedModel?: string;
   readonly billingClass?: BillingClass;
+  /**
+   * The router's `billing_classes` (2.92.0 on): every class the model may be
+   * billed by for this key, cooling accounts included, in `BILLING_CLASSES`
+   * order — what shows a metered fallback behind a subscription.
+   */
+  readonly billingClasses?: readonly BillingClass[];
 }
 
 function safeId(value: unknown, key: string): value is string {
@@ -103,6 +109,17 @@ function positiveSize(value: unknown): number | undefined {
 /** A class this client knows, else undefined: an unknown one is shown as nothing, never refused. */
 function billingClass(value: unknown): BillingClass | undefined {
   return BILLING_CLASSES.find((known) => known === value);
+}
+
+/**
+ * The whole set, or undefined when it is not an array of known classes: a set
+ * with a member this client does not know would understate the bill, so it is
+ * dropped whole rather than trimmed.
+ */
+function billingClasses(value: unknown): readonly BillingClass[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  if (!value.every((member) => billingClass(member) !== undefined)) return undefined;
+  return BILLING_CLASSES.filter((known) => value.includes(known));
 }
 
 function displayLabel(value: unknown, key: string): string | undefined {
@@ -158,6 +175,7 @@ export async function models(
       maxOutputTokens: positiveSize(row.max_tokens) ?? positiveSize(row.max_completion_tokens),
       resolvedModel: safeId(row.resolved_model, key) ? row.resolved_model : undefined,
       billingClass: billingClass(row.billing_class),
+      billingClasses: billingClasses(row.billing_classes),
     });
   }
   return [...entries.values()];

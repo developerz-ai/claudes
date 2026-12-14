@@ -85,7 +85,7 @@ claudes --version
 
 `bin/setup` installs the pinned dependencies; `bin/check` checks the project
 and builds the executable before the local global install. The final command
-exits 0 and prints the version in `package.json` (currently 0.5.0).
+exits 0 and prints the version in `package.json` (currently 0.5.1).
 Then run `claudes login --url <your router URL>` as described above; Claude
 Code (`claude`) must also be installed and on `PATH` to launch sessions.
 
@@ -195,21 +195,26 @@ lock directory after confirming no profile changes are running.
 Each routed launch checks the key and fetches its current model catalog.
 `/model` shows the models served for that key, with the router's reported
 context and output sizes when available. Each description starts with how the
-router bills that model for your key, from its `billing_class`: `sub` (a
-subscription), `metered` (pay per token) or `free` — for example
-`sub · 1M context · 128K output`. A model a subscription and a metered account
-both serve shows `sub` while the subscription would take the request, and
-`metered` while it is cooling down: `sub` does not mean no metered fallback
-exists, because the router reports only the cheapest class. The picker is a snapshot taken at launch;
-`claudes profile models` shows the live value:
+router may bill that model for your key: `sub` (a subscription), `metered`
+(pay per token) or `free` — for example `sub · 1M context · 128K output`. A
+model more than one kind of account serves shows every class, in the order the
+router spends them (`sub`, then `metered`, then `free`):
+`sub+metered` means a subscription serves it and a metered account stands
+behind it, so a request can be billed per token when the subscription is
+cooling down. Routers from 2.92.0 send that whole set (`billing_classes`); an
+older router sends only its cheapest current class (`billing_class`), which is
+shown alone. The picker is a snapshot taken at launch; `claudes profile models`
+shows the live value:
 
 ```text
-claude-opus-5-5  sub
+claude-opus-5-5  sub+metered
+claude-opus-5    sub
 gpt-6.2-sol      metered
 ```
 
 A router that reports no class, or one this version does not know, shows no
-marker for that model; the launch is not affected. Claude Code retains its own
+marker for that model; the launch is not affected. A set holding a class this
+version does not know is dropped whole, falling back to the single class. Claude Code retains its own
 Default row. The tier aliases are `opus`, `sonnet`, `haiku`, and `fable`
 when the router serves Fable or a pin names one. A missing tier uses another
 served model: a served Claude tier first, otherwise the largest-context
