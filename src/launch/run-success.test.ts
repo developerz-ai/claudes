@@ -383,7 +383,7 @@ test("an unknown or absent billing_class launches with no marker on that model",
       : Response.json({
           data: [
             { id: "claude-opus-5-5", max_input_tokens: 128000, billing_class: "subscription" },
-            { id: "provider/next", max_input_tokens: 64000, billing_class: "prepaid" },
+            { id: "provider/next", max_input_tokens: 64000, billing_class: `prepaid-${KEY}` },
             { id: "provider/odd", billing_class: { tier: 1 } },
             { id: "provider/plain" },
           ],
@@ -397,6 +397,7 @@ test("an unknown or absent billing_class launches with no marker on that model",
   ).toBe(0);
   const text = readFileSync(settingsPath(h), "utf8");
   assertNoKeyFragment(text, KEY);
+  assertNoKeyFragment(h.err.join(""), KEY);
   const settings = JSON.parse(text) as Settings;
   expect(settings.modelPicker?.options).toEqual([
     { model: "claude-opus-5-5", label: "claude-opus-5-5", description: "sub · 128K context" },
