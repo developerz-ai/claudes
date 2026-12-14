@@ -36,12 +36,21 @@ export function classify(args: readonly string[]): "manage" | "dispatch" | "sess
 }
 
 /**
+ * Claude Code's strict MCP mode: only the MCP config files the caller hands
+ * it are loaded, so the router's must not be one of them.
+ */
+const STRICT_MCP_CONFIG = "--strict-mcp-config";
+
+/**
  * True when the launch hands Claude Code the router's MCP config: every
  * session, and of the dispatch commands only `agents` — verified on Claude
  * Code 2.1.346, where `claude agents --help` lists the MCP config option and
- * `claude remote-control --help` does not. Management commands never get it.
+ * `claude remote-control --help` does not. Management commands never get it,
+ * and neither does a launch whose own argv carries the exact token
+ * `--strict-mcp-config`: the caller chose its MCP servers itself.
  */
 export function takesMcpConfig(args: readonly string[]): boolean {
+  if (args.includes(STRICT_MCP_CONFIG)) return false;
   const launchClass = classify(args);
   return launchClass === "session" || (launchClass === "dispatch" && args[0] === "agents");
 }

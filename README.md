@@ -373,15 +373,19 @@ management commands (`claudes mcp …`, `claudes plugin …`) do not get the lis
   `ENABLE_CLAUDEAI_MCP_SERVERS` to `false`.
 - **Opting out.** `CLAUDES_MCP=0` (or `off`, `false`, `no`) skips the whole
   thing: no fetch, no file, nothing handed to Claude Code.
+- **Strict MCP mode gets nothing from the router.** A session started in
+  Claude Code's strict MCP mode, which loads only the MCP config files you
+  hand it yourself, is treated as opted out: no fetch, no file, no note, and
+  your own files still pass through untouched.
 
 The list never stops a session or changes its exit code:
 
-| The router's answer                        | What the session gets                                                                                                 |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| a list claudes accepts                     | that list; the file is rewritten only when the list changed, with a note for each server skipped                      |
-| 404                                        | an empty list; the file is kept, so a detached session (`/restart`, a background agent) that re-reads it still starts |
-| another status, a timeout, a network error | the last copy from the same router, when it still passes every check, with a note; otherwise no list, with a note     |
-| a list claudes refuses                     | the same as above                                                                                                     |
+| The router's answer                        | What the session gets                                                                                                                                                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a list claudes accepts                     | that list; the file is rewritten only when the list changed, with a note for each server skipped                                                                                                                                |
+| 404                                        | an empty list; the file is kept, so a detached session (`/restart`, a background agent) that re-reads it still starts; when the empty list cannot be saved, no list (never the last copy the router just withdrew), with a note |
+| another status, a timeout, a network error | the last copy from the same router, when it still passes every check, with a note; otherwise no list, with a note                                                                                                               |
+| a list claudes refuses                     | the same as above                                                                                                                                                                                                               |
 
 ```text
 note: the router's MCP server list could not be fetched (timed out); using the last copy
@@ -425,7 +429,8 @@ origin. It is fetched without credentials, so it must not hold any secret:
   every user's machine, and static headers turn off Claude Code's sign-in.
 - No `$` anywhere. Claude Code expands `${VAR}` inside a server's URL, so a
   list could otherwise send a user's environment to a remote host.
-- A list carrying anything shaped like a router key is refused whole.
+- A list carrying anything shaped like a router key is refused whole — as
+  written, spelled with JSON escapes, or percent-encoded.
 - A server that breaks a rule is skipped, with a note naming it (or its
   position, when the name is the problem) that never repeats the value; the
   rest still load.

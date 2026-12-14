@@ -10,10 +10,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { configDir, configFile, profileFile } from "../config/paths";
-import { ROUTER_KEY_PREFIX } from "../config/schema";
+import { keyFragmentOffset, ROUTER_KEY_PREFIX } from "../config/schema";
 import { writeConfig } from "../config/store";
 import type { FetchLike } from "../router/client";
 import { assertNoKeyFragment } from "../test-support/redact";
+import { hasRouterKey } from "./argv";
 import { launchMcpConfigPath } from "./mcp-config";
 import { ROUTER_UNREACHABLE_MESSAGE } from "./preflight";
 import {
@@ -171,6 +172,31 @@ describe("run: the router's MCP list on the child argv", () => {
     expect(lastArgv()[2]).toBe(`--mcp-config=${mcpFile("work")}`);
     expect(readFileSync(mcpFile("work"), "utf8")).toBe(RENDERED);
     expect(existsSync(mcpFile())).toBe(false);
+  });
+});
+
+describe("run: Claude Code's strict MCP mode", () => {
+  test("--strict-mcp-config in the caller's argv: no fetch, no file, no flag, no note", async () => {
+    const seen: RouterRequest[] = [];
+    const args = ["--strict-mcp-config", "--mcp-config=/tmp/mine.json", "-p", "hi"];
+    expect(await launch(args, { body: LIST }, { seen })).toBe(0);
+    expect(seen.map((r) => r.path)).not.toContain(MANIFEST_PATH);
+    expect(existsSync(mcpFile())).toBe(false);
+    // The caller's own MCP config passes through untouched; nothing is added.
+    expect(lastArgv().slice(2)).toEqual(args);
+    expect(errText()).toBe("");
+  });
+
+  test("agents in strict mode gets nothing from the router either", async () => {
+    const seen: RouterRequest[] = [];
+    expect(await launch(["agents", "--strict-mcp-config"], { body: LIST }, { seen })).toBe(0);
+    expect(seen.map((r) => r.path)).not.toContain(MANIFEST_PATH);
+    expect(lastArgv().some((arg) => arg.startsWith("--mcp-config"))).toBe(false);
+  });
+
+  test("only the exact token counts", async () => {
+    expect(await launch(["--strict-mcp-configs", "-p", "hi"], { body: LIST })).toBe(0);
+    expect(lastArgv()[2]).toBe(`--mcp-config=${mcpFile()}`);
   });
 });
 
@@ -343,6 +369,78 @@ describe("run: an unusable list falls back to the last copy", () => {
     );
     expect(existsSync(mcpFile())).toBe(false);
   });
+
+  /**
+   * The key's characters with every fourth one escaped, so no 8-character run
+   * of it — and no key-shaped token — appears in the list as served.
+   */
+  const HIDDEN_KEYS: ReadonlyArray<[string, string]> = [
+    [
+      "JSON escapes",
+      `{"version":1,"servers":{"k":{"url":"https://k.example/${[...KEY]
+        .map((c, i) => (i % 4 === 3 ? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}` : c))
+        .join("")}"}}}`,
+    ],
+    [
+      "percent-encoding",
+      JSON.stringify({
+        version: 1,
+        servers: {
+          k: {
+            url: `https://k.example/${[...KEY]
+              .map((c, i) => (i % 4 === 3 ? `%${c.charCodeAt(0).toString(16).toUpperCase()}` : c))
+              .join("")}`,
+          },
+        },
+      }),
+    ],
+  ];
+
+  /** Every file this launch wrote (not the config, which holds the key), raw and percent-decoded. */
+  function assertNoKeyInWrittenFiles(): void {
+    const written = [lastArgv()[1] ?? "", mcpFile()].filter((path) => existsSync(path));
+    expect(written.length).toBeGreaterThan(0);
+    for (const path of written) {
+      const text = readFileSync(path, "utf8");
+      assertNoKeyFragment(text, KEY);
+      assertNoKeyFragment(decodeURIComponent(text), KEY);
+    }
+  }
+
+  for (const [label, keyed] of HIDDEN_KEYS) {
+    test(`a list carrying the key only as ${label} is refused: no file, no flag, no key anywhere`, async () => {
+      // The list as served hides the key from a scan of its raw text.
+      expect(hasRouterKey([keyed])).toBe(false);
+      expect(keyFragmentOffset(keyed, KEY)).toBeUndefined();
+      expect(await launch(["-p", "hi"], { body: keyed })).toBe(0);
+      expect(errText()).toBe(
+        "note: the router's MCP server list was refused: it carries router key material; this session starts without the router's MCP servers\n",
+      );
+      expect(existsSync(mcpFile())).toBe(false);
+      expect(lastArgv().some((arg) => arg.startsWith("--mcp-config"))).toBe(false);
+      expect(lastArgv().slice(2)).toEqual(["-p", "hi"]);
+      assertNoKeyFragment(errText(), KEY);
+      assertNoKeyFragment(JSON.stringify(lastArgv()), KEY);
+      assertNoKeyInWrittenFiles();
+    });
+
+    test(`a list carrying the key only as ${label} leaves the last copy untouched`, async () => {
+      await launch(["-p", "hi"], { body: LIST });
+      const before = statSync(mcpFile());
+      h.err.length = 0;
+      expect(await launch(["-p", "hi"], { body: keyed })).toBe(0);
+      expect(errText()).toBe(
+        "note: the router's MCP server list was refused: it carries router key material; using the last copy\n",
+      );
+      expect(statSync(mcpFile()).ino).toBe(before.ino);
+      expect(statSync(mcpFile()).mtimeMs).toBe(before.mtimeMs);
+      expect(readFileSync(mcpFile(), "utf8")).toBe(RENDERED);
+      expect(lastArgv()[2]).toBe(`--mcp-config=${mcpFile()}`);
+      assertNoKeyFragment(errText(), KEY);
+      assertNoKeyFragment(JSON.stringify(lastArgv()), KEY);
+      assertNoKeyInWrittenFiles();
+    });
+  }
 
   test("a last copy that fails the checks is never handed over", async () => {
     const tamper: ReadonlyArray<[string, () => void]> = [

@@ -45,8 +45,10 @@ describe("mcpEnabled", () => {
 
 describe("routerMcp", () => {
   test("maps the fetch and the validation onto one outcome", async () => {
+    // Recorded, not asserted in the stub: a throw there would only become an outcome.
+    const asked: string[] = [];
     const answer = (status: number, body: string) => async (url: string) => {
-      expect(new URL(url).pathname).toBe(MANIFEST_PATH);
+      asked.push(new URL(url).pathname);
       return new Response(body, { status });
     };
     expect(await routerMcp(CONFIG, answer(404, ""), 100)).toEqual({ kind: "none" });
@@ -67,6 +69,7 @@ describe("routerMcp", () => {
       servers: [{ name: "a", type: "http", url: "https://a.example" }],
       skipped: [{ server: "#2", reason: "its name is not a valid server name" }],
     });
+    expect(asked).toEqual([MANIFEST_PATH, MANIFEST_PATH, MANIFEST_PATH, MANIFEST_PATH]);
   });
 
   test("never throws", async () => {
@@ -117,6 +120,47 @@ describe("prepareMcpConfig", () => {
     expect(launch.notes[0]).toMatch(
       /^the router's MCP server list could not be saved \([A-Za-z0-9_]+\); this session starts without the router's MCP servers$/,
     );
+  });
+
+  /** A write that fails the way a full disk does. */
+  const diskFull = {
+    writeFile: () => {
+      throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+    },
+  };
+  const servers = [{ name: "a", type: "http" as const, url: "https://a.example" }];
+
+  test("a 404 whose empty list cannot be written hands over no file, not the withdrawn list", () => {
+    const path = launchMcpConfigPath(dir, "default", ROUTER);
+    expect(
+      prepareMcpConfig(dir, "default", { kind: "servers", servers, skipped: [] }, CONFIG),
+    ).toEqual({ path, notes: [] });
+    const before = readFileSync(path, "utf8");
+    const launch = prepareMcpConfig(dir, "default", { kind: "none" }, CONFIG, diskFull);
+    expect(launch).toEqual({
+      notes: [
+        "the router's MCP server list could not be saved (ENOSPC); this session starts without the router's MCP servers",
+      ],
+    });
+    // The withdrawn list stays on disk for a detached session; this one never gets it.
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a list that cannot be written still falls back to the last copy", () => {
+    const path = launchMcpConfigPath(dir, "default", ROUTER);
+    prepareMcpConfig(dir, "default", { kind: "servers", servers, skipped: [] }, CONFIG);
+    const other = [{ name: "b", type: "http" as const, url: "https://b.example" }];
+    const launch = prepareMcpConfig(
+      dir,
+      "default",
+      { kind: "servers", servers: other, skipped: [] },
+      CONFIG,
+      diskFull,
+    );
+    expect(launch).toEqual({
+      path,
+      notes: ["the router's MCP server list could not be saved (ENOSPC); using the last copy"],
+    });
   });
 
   test("a group-readable config directory disqualifies the last copy", () => {

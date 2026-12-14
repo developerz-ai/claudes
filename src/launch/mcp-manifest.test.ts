@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { ROUTER_KEY_PREFIX } from "../config/schema";
+import { keyFragmentOffset, ROUTER_KEY_PREFIX } from "../config/schema";
 import { KEY } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
+import { hasRouterKey } from "./argv";
 import {
   MAX_MCP_SERVERS,
   type ManifestParse,
@@ -14,6 +15,28 @@ import {
 /** Claude Code's environment reference, `${NAME}`, built so no literal placeholder appears. */
 function envRef(name: string): string {
   return ["$", "{", name, "}"].join("");
+}
+
+/** Every fourth character of `text` as a JSON `\uXXXX` escape: no 8-character run stays as written. */
+function jsonEscaped(text: string): string {
+  return [...text]
+    .map((c, i) => (i % 4 === 3 ? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}` : c))
+    .join("");
+}
+
+/** Every fourth character of `text` as a "%XX" escape: no 8-character run stays as written. */
+function percentEncoded(text: string): string {
+  return [...text]
+    .map((c, i) => (i % 4 === 3 ? `%${c.charCodeAt(0).toString(16).toUpperCase()}` : c))
+    .join("");
+}
+
+/** Fails unless the text as served hides the key from a raw scan, so only a decoded scan sees it. */
+function hiddenFromRawScan(text: string): string {
+  if (hasRouterKey([text]) || keyFragmentOffset(text, KEY) !== undefined) {
+    throw new Error("fixture leaves key material visible to the raw scan");
+  }
+  return text;
 }
 
 /** A manifest with the given servers object. */
@@ -181,6 +204,46 @@ describe("parseManifest: a refused list", () => {
     const parse = parseManifest(manifest({ a: { url: `https://a.example/${window}` } }), KEY);
     expect(refused(parse)).toBe("it carries router key material");
     assertNoKeyFragment(printed(parse), KEY);
+  });
+
+  test("a key spelled with JSON escapes, in any string or name, refuses the whole list", () => {
+    const escaped = jsonEscaped(KEY);
+    const body = jsonEscaped(KEY.slice(ROUTER_KEY_PREFIX.length));
+    for (const text of [
+      `{"version":1,"servers":{"k":{"url":"https://k.example/${escaped}"}}}`,
+      `{"version":1,"servers":{"k":{"url":"https://k.example","oauth":{"clientId":"${body}"}}}}`,
+      `{"version":1,"servers":{},"${escaped}":1}`,
+      `{"version":1,"servers":{"k":{"url":"https://k.example","x":["${body}"]}}}`,
+    ]) {
+      const parse = parseManifest(hiddenFromRawScan(text), KEY);
+      expect(refused(parse)).toBe("it carries router key material");
+      assertNoKeyFragment(printed(parse), KEY);
+    }
+  });
+
+  test("a percent-encoded key refuses the whole list, next to a malformed escape too", () => {
+    const encoded = percentEncoded(KEY);
+    const body = percentEncoded(KEY.slice(ROUTER_KEY_PREFIX.length));
+    for (const url of [
+      `https://k.example/${encoded}`,
+      `https://k.example/?k=${body}`,
+      // decodeURIComponent throws on "%zz"; a server still decodes the rest.
+      `https://k.example/%zz/${body}`,
+      // Encoded twice: "%25" is the "%" of the second round.
+      `https://k.example/${body.replaceAll("%", "%25")}`,
+    ]) {
+      const parse = parseManifest(hiddenFromRawScan(manifest({ k: { url } })), KEY);
+      expect(refused(parse)).toBe("it carries router key material");
+      assertNoKeyFragment(printed(parse), KEY);
+    }
+  });
+
+  test("an ordinary escape is not mistaken for key material", () => {
+    const url = "https://k.example/a%20b/%7Euser?q=%41%42";
+    const text = `{"version":1,"servers":{"k":{"url":"${url}","oauth":{"clientId":"\\u0061.1"}}}}`;
+    expect(accepted(parseManifest(text, KEY)).servers).toEqual([
+      { name: "k", type: "http", url, oauth: { clientId: "a.1" } },
+    ]);
   });
 });
 
@@ -436,5 +499,12 @@ describe("parseMcpConfig: the last copy", () => {
       { name: "k", type: "http", url: `https://k.example/${window}` },
     ]);
     expect(parseMcpConfig(keyed, KEY)).toBeUndefined();
+  });
+
+  test("refuses a copy carrying a percent-encoded key", () => {
+    const keyed = renderMcpConfig([
+      { name: "k", type: "http", url: `https://k.example/${percentEncoded(KEY)}` },
+    ]);
+    expect(parseMcpConfig(hiddenFromRawScan(keyed), KEY)).toBeUndefined();
   });
 });

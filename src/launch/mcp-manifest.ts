@@ -26,6 +26,9 @@ import { hasRouterKey } from "./argv";
  *
  * A server that breaks a rule is skipped with a note; a manifest that breaks
  * one (wrong version, too many servers, router key material) is refused whole.
+ * Key material counts wherever it hides: in the text as served, in any name
+ * or string as JSON.parse decodes it ("\u006d" is an "m"), and in the
+ * percent-decoded form of each, which is what a remote host reads in a url.
  * Notes name a server only once its name passed the name pattern — otherwise
  * by its position, "server #N" — and never repeat a value from the manifest.
  */
@@ -111,21 +114,34 @@ const REFUSED_FIELDS: ReadonlyMap<string, string> = new Map([
   ["headersHelper", "a headers helper would run a program on this machine"],
 ]);
 
+/** Why a manifest carrying key material is refused; it never says which value. */
+const KEY_MATERIAL = "it carries router key material";
+
+/**
+ * How many rounds of percent-decoding the key scan reads: a key encoded three
+ * times over is still found, and no string can make the scan run on and on.
+ */
+const PERCENT_DECODE_ROUNDS = 3;
+
 /**
  * Parses and validates the router's manifest text. `key` is the loaded
  * profile's router key: a manifest that carries a router-key-shaped token, or
- * any 8-character window of that key's body, is refused whole before it is
- * even parsed.
+ * any 8-character window of that key's body, is refused whole — scanned
+ * before it is even parsed, then again in every name and string as parsed
+ * and percent-decoded, so an escaped key cannot slip through either scan.
  */
 export function parseManifest(text: string, key: string): ManifestParse {
   if (carriesKeyMaterial(text, key)) {
-    return refusedManifest("it carries router key material");
+    return refusedManifest(KEY_MATERIAL);
   }
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
     return refusedManifest("it is not JSON");
+  }
+  if (decodedCarriesKeyMaterial(raw, key)) {
+    return refusedManifest(KEY_MATERIAL);
   }
   if (!isPlainObject(raw)) {
     return refusedManifest("it is not a JSON object");
@@ -190,6 +206,7 @@ export function parseMcpConfig(text: string, key: string): readonly McpServer[] 
   } catch {
     return undefined;
   }
+  if (decodedCarriesKeyMaterial(raw, key)) return undefined;
   if (!isPlainObject(raw) || !isPlainObject(raw.mcpServers) || Object.keys(raw).length !== 1) {
     return undefined;
   }
@@ -208,6 +225,48 @@ export function parseMcpConfig(text: string, key: string): readonly McpServer[] 
 /** True when a manifest-shaped text carries a router-key-shaped token or a window of the key. */
 function carriesKeyMaterial(text: string, key: string): boolean {
   return hasRouterKey([text]) || keyFragmentOffset(text, key) !== undefined;
+}
+
+/**
+ * True when any property name or string value inside the parsed `value`
+ * carries key material, as JSON.parse decoded it or percent-decoded. The raw
+ * scan cannot see a key spelled with JSON escapes, and a percent-encoded key
+ * is written to the MCP config as is and decoded by the host it is sent to.
+ * Walked with an explicit stack: a deeply nested document must not overflow it.
+ */
+function decodedCarriesKeyMaterial(value: unknown, key: string): boolean {
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (typeof item === "string") {
+      if (percentDecodings(item).some((form) => carriesKeyMaterial(form, key))) return true;
+    } else if (Array.isArray(item)) {
+      for (const child of item) pending.push(child);
+    } else if (isPlainObject(item)) {
+      for (const [name, child] of Object.entries(item)) pending.push(name, child);
+    }
+  }
+  return false;
+}
+
+/**
+ * `value` and its percent-decoded forms, a few rounds deep (a double-encoded
+ * key is still a key). Each %XX escape is decoded on its own: for the ASCII a
+ * key is made of this reads exactly what decodeURIComponent reads, and it
+ * still reads the rest when one malformed escape would make that throw.
+ */
+function percentDecodings(value: string): string[] {
+  const forms = [value];
+  let current = value;
+  for (let round = 0; round < PERCENT_DECODE_ROUNDS; round++) {
+    const next = current.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+    if (next === current) break;
+    forms.push(next);
+    current = next;
+  }
+  return forms;
 }
 
 /** One server entry, or the reason it is skipped. */

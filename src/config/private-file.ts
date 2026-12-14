@@ -9,7 +9,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -158,16 +158,26 @@ function fsyncDir(dir: string): void {
   }
 }
 
+export interface PrivateReadHooks {
+  /** Test seam called right after the fd's fstat checks pass, before the read. */
+  afterStat?: () => void;
+}
+
 /**
  * The text of a private file this user wrote, or undefined when it is not
  * one: its directory must be a real directory (not a symlink) at mode 0700
  * owned by the caller, and the file — opened O_NOFOLLOW | O_NONBLOCK, so
  * neither a symlink nor a FIFO at the path is followed or waited on — a
  * regular file at mode 0600 owned by the caller, judged on the fd's own
- * fstat, and no larger than `maxBytes`. Any failure reads as "not one".
+ * fstat, and no larger than `maxBytes`, neither at the fstat nor when read
+ * (the file can grow in between). Any failure reads as "not one".
  * The read side of writePrivateFile, for the launcher's generated files.
  */
-export function readPrivateFile(path: string, maxBytes: number): string | undefined {
+export function readPrivateFile(
+  path: string,
+  maxBytes: number,
+  hooks: PrivateReadHooks = {},
+): string | undefined {
   const uid = process.getuid?.();
   let fd: number | undefined;
   try {
@@ -187,12 +197,29 @@ export function readPrivateFile(path: string, maxBytes: number): string | undefi
       file.size > maxBytes
     )
       return undefined;
-    return readFileSync(fd, "utf8");
+    hooks.afterStat?.();
+    return readCapped(fd, maxBytes);
   } catch {
     return undefined;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+/**
+ * The text behind `fd`, read until EOF but never more than `maxBytes` + 1
+ * bytes; undefined when that one byte too many arrived, exactly as the fstat
+ * size check would have answered for a file that size.
+ */
+function readCapped(fd: number, maxBytes: number): string | undefined {
+  const buffer = Buffer.alloc(maxBytes + 1);
+  let length = 0;
+  while (length < buffer.length) {
+    const read = readSync(fd, buffer, length, buffer.length - length, length);
+    if (read === 0) break;
+    length += read;
+  }
+  return length > maxBytes ? undefined : buffer.toString("utf8", 0, length);
 }
 
 /**

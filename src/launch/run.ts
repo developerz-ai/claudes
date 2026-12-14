@@ -89,7 +89,8 @@ export interface RunDeps {
  * print the key, sweep stale temporary files (before any
  * network probe, so it also runs when the router is down), pre-flight the
  * router — fetching the router's MCP server list alongside, unless
- * `CLAUDES_MCP` turns it off — write this launch's settings atomically at 0600
+ * `CLAUDES_MCP` or the caller's own `--strict-mcp-config` turns it off — write
+ * this launch's settings atomically at 0600
  * in the 0700 config dir under a per-launch name, write the MCP config next to
  * it (or reuse its last copy), then spawn `claude` with the stripped env,
  * inherited stdio, forwarded signals, and the child's exit code (or 128+n for
@@ -163,8 +164,10 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
   sweepStaleLaunchSettings(loaded.dir);
 
   // The router's MCP list is fetched alongside the pre-flight, on the same
-  // budget, and only for a launch that will hand it to Claude Code. It never
-  // rejects, so a pre-flight failure below is reported exactly as before.
+  // budget, and only for a launch that will hand it to Claude Code — never
+  // with CLAUDES_MCP off or in Claude Code's strict MCP mode, which loads only
+  // the files the caller passed. It never rejects, so a pre-flight failure
+  // below is reported exactly as before.
   const timeoutMs = preflightTimeoutMs(deps.env);
   let probe: Awaited<ReturnType<typeof preflightCatalog>>;
   let mcp: RouterMcp | undefined;

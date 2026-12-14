@@ -7,11 +7,20 @@ import { KEY, sampleConfig } from "../harness";
 import type { CheckResult } from "../results";
 import { checkMcp, loopbackPortInUse, type PortInUse } from "./mcp";
 
-/** A router whose MCP list answers `status` and `body`; records each request's headers. */
-function listAt(status: number, body = "", seen: Record<string, string>[] = []): FetchLike {
+/** One request the stub saw: its path and its headers. */
+interface Seen {
+  readonly path: string;
+  readonly headers: Record<string, string>;
+}
+
+/**
+ * A router whose MCP list answers `status` and `body`; records each request,
+ * for the test to assert once checkMcp returns — an expect thrown inside the
+ * stub would only turn into a WARN.
+ */
+function listAt(status: number, body = "", seen: Seen[] = []): FetchLike {
   return async (url, init) => {
-    expect(new URL(url).pathname).toBe(MANIFEST_PATH);
-    seen.push({ ...init.headers });
+    seen.push({ path: new URL(url).pathname, headers: { ...init.headers } });
     return new Response(body, { status });
   };
 }
@@ -36,7 +45,7 @@ async function run(
 
 describe("checkMcp", () => {
   test("CLAUDES_MCP turned off: one INFO, no request", async () => {
-    const seen: Record<string, string>[] = [];
+    const seen: Seen[] = [];
     expect(await run(listAt(200, list({}), seen), { CLAUDES_MCP: "off" })).toEqual([
       { status: "INFO", title: "the router's MCP servers are turned off by CLAUDES_MCP" },
     ]);
@@ -44,13 +53,15 @@ describe("checkMcp", () => {
   });
 
   test("404: INFO, the router publishes no list", async () => {
-    expect(await run(listAt(404))).toEqual([
+    const seen: Seen[] = [];
+    expect(await run(listAt(404, "", seen))).toEqual([
       { status: "INFO", title: "the router publishes no MCP server list" },
     ]);
+    expect(seen.map((r) => r.path)).toEqual([MANIFEST_PATH]);
   });
 
   test("a list: PASS with the names only, sorted, and the request carried no credential", async () => {
-    const seen: Record<string, string>[] = [];
+    const seen: Seen[] = [];
     const results = await run(
       listAt(
         200,
@@ -64,7 +75,7 @@ describe("checkMcp", () => {
     expect(results).toEqual([
       { status: "PASS", title: "2 MCP servers from the router: chat, tickets" },
     ]);
-    expect(seen).toEqual([{ Accept: "application/json" }]);
+    expect(seen).toEqual([{ path: MANIFEST_PATH, headers: { Accept: "application/json" } }]);
   });
 
   test("one server, and an empty list, read naturally", async () => {
@@ -132,6 +143,43 @@ describe("checkMcp", () => {
         "gamma signs in through localhost:4000, and something on this machine is already listening there",
       ],
     ]);
+  });
+
+  test("distinct callback ports are probed at once, and reported in server order", async () => {
+    const ports = [3101, 3102, 3103, 3104, 3105, 3106, 3107, 3108];
+    const servers = Object.fromEntries(
+      ports.map((port, i) => [
+        `s${i}`,
+        { url: "https://s.example", oauth: { callbackPort: port } },
+      ]),
+    );
+    const PROBE_MS = 150;
+    let inFlight = 0;
+    let mostInFlight = 0;
+    // A slow probe, the later ports answering first: as slow as a timed-out connect.
+    const slow: PortInUse = async (port) => {
+      inFlight += 1;
+      mostInFlight = Math.max(mostInFlight, inFlight);
+      await Bun.sleep(PROBE_MS + (ports.length - ports.indexOf(port)) * 5);
+      inFlight -= 1;
+      return port === 3104;
+    };
+    const started = performance.now();
+    const results = await run(listAt(200, list(servers)), {}, slow);
+    const elapsed = performance.now() - started;
+    expect(mostInFlight).toBe(ports.length);
+    // About one probe, nowhere near the sum of eight.
+    expect(elapsed).toBeLessThan(PROBE_MS * 3);
+    expect(results.slice(1).map((r) => [r.status, r.title])).toEqual(
+      ports.map((port, i) =>
+        port === 3104
+          ? [
+              "WARN",
+              `s${i} signs in through localhost:${port}, and something on this machine is already listening there`,
+            ]
+          : ["INFO", `s${i} signs in through localhost:${port}; that port is free`],
+      ),
+    );
   });
 
   test("a callback port really held on this machine: WARN, with no seam", async () => {

@@ -79,18 +79,24 @@ export async function checkMcp(deps: McpDeps): Promise<CheckResult[]> {
       fix: "ask the router's operator to fix the list; the other servers still load",
     });
   }
+  // Every distinct port (at most one per server, so at most 32) is probed at
+  // once: one after another, ports that time out would cost their sum.
   const probe = deps.portInUse ?? loopbackPortInUse;
   const probes = new Map<number, Promise<boolean | undefined>>();
+  const pinned: { readonly name: string; readonly port: number }[] = [];
   for (const server of outcome.servers) {
     const port = server.oauth?.callbackPort;
     if (port === undefined) continue;
-    let inUse = probes.get(port);
-    if (inUse === undefined) {
-      inUse = probe(port).catch(() => undefined);
+    if (!probes.has(port)) {
+      const inUse = probe(port).catch(() => undefined);
       probes.set(port, inUse);
     }
-    results.push(callbackPortLine(server.name, port, await inUse));
+    pinned.push({ name: server.name, port });
   }
+  const answers = await Promise.all(pinned.map(({ port }) => probes.get(port)));
+  pinned.forEach(({ name, port }, index) => {
+    results.push(callbackPortLine(name, port, answers[index]));
+  });
   return results;
 }
 

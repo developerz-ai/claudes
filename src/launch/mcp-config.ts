@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { type Env, mcpConfigFile } from "../config/paths";
-import { privateFileMatches, readPrivateFile, writePrivateFile } from "../config/private-file";
+import {
+  type PrivateWriteHooks,
+  privateFileMatches,
+  readPrivateFile,
+  writePrivateFile,
+} from "../config/private-file";
 import type { Config } from "../config/schema";
 import { errorName, type FetchLike } from "../router/client";
 import { fetchManifest } from "../router/manifest";
@@ -29,6 +34,9 @@ const OFF_VALUES: ReadonlySet<string> = new Set(["0", "off", "false", "no"]);
  * pretty-printed, with explicit types, to less than this.
  */
 const MAX_CACHED_BYTES = 256 * 1024;
+
+/** How every note that hands the session no MCP config ends. */
+const WITHOUT_ROUTER_SERVERS = "this session starts without the router's MCP servers";
 
 /** True unless `CLAUDES_MCP` is 0, off, false or no, in any case. */
 export function mcpEnabled(env: Env): boolean {
@@ -107,13 +115,16 @@ export function launchMcpConfigPath(dir: string, profile: string, baseUrl: strin
  * a router that publishes none) is written only when it differs from what is
  * already there; an unusable list falls back to the last copy this router
  * published, when that copy still passes the private-file checks and the
- * allow-list, else to no file.
+ * allow-list, else to no file. A 404 whose empty list cannot be written gets
+ * no file at all: the last copy holds the very servers the router withdrew.
+ * `hooks` is the private write's test seam.
  */
 export function prepareMcpConfig(
   dir: string,
   profile: string,
   outcome: RouterMcp,
   config: Pick<Config, "baseUrl" | "key">,
+  hooks?: PrivateWriteHooks,
 ): McpLaunch {
   const { key } = config;
   const path = launchMcpConfigPath(dir, profile, config.baseUrl);
@@ -132,16 +143,16 @@ export function prepareMcpConfig(
       writePrivateFile(path, payload, {
         noun: "the MCP config",
         remedy: "remove it and launch again",
+        hooks,
       });
     }
     return { path, notes };
   } catch (err) {
-    return lastCopy(
-      path,
-      key,
-      notes,
-      `the router's MCP server list could not be saved (${errnoOf(err)})`,
-    );
+    const why = `the router's MCP server list could not be saved (${errnoOf(err)})`;
+    if (outcome.kind === "none") {
+      return { notes: [...notes, `${why}; ${WITHOUT_ROUTER_SERVERS}`] };
+    }
+    return lastCopy(path, key, notes, why);
   }
 }
 
@@ -151,9 +162,7 @@ function lastCopy(path: string, key: string, notes: readonly string[], why: stri
   if (text !== undefined && parseMcpConfig(text, key) !== undefined) {
     return { path, notes: [...notes, `${why}; using the last copy`] };
   }
-  return {
-    notes: [...notes, `${why}; this session starts without the router's MCP servers`],
-  };
+  return { notes: [...notes, `${why}; ${WITHOUT_ROUTER_SERVERS}`] };
 }
 
 /** The errno-shaped `err.code`, falling back to the error's class name. */

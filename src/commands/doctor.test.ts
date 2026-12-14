@@ -92,6 +92,9 @@ function verboseFetchHarness(d: Drive, value: string | undefined) {
   const fake = fakeClaudeProc();
   const h = deps(d, { runProc: fake.runProc });
   const calls = { gets: 0, posts: 0, loads: 0, probes: 0, reads: 0, resolves: 0, probeDirs: 0 };
+  // The MCP list request's header names, asserted once runDoctor returns: an
+  // expect thrown inside the stub would only become a WARN line.
+  const manifestHeaders: string[][] = [];
   const config = sampleConfig();
   const theDeps: DoctorDeps = {
     ...h.deps,
@@ -102,9 +105,7 @@ function verboseFetchHarness(d: Drive, value: string | undefined) {
         return healthyRouter(url, init);
       }
       if (url === `${config.baseUrl}${MANIFEST_PATH}`) {
-        // The MCP list is a static file: the key never travels to it.
-        expect(init.headers.Authorization).toBeUndefined();
-        expect(init.headers["x-api-key"]).toBeUndefined();
+        manifestHeaders.push(Object.keys(init.headers).map((name) => name.toLowerCase()));
         return healthyRouter(url, init);
       }
       expect(url).toBe(`${config.baseUrl}/v1/models`);
@@ -139,7 +140,7 @@ function verboseFetchHarness(d: Drive, value: string | undefined) {
       return createProbeDir(base);
     },
   };
-  return { ...h, deps: theDeps, calls };
+  return { ...h, deps: theDeps, calls, manifestHeaders };
 }
 
 describe("runDoctor", () => {
@@ -170,6 +171,7 @@ describe("runDoctor", () => {
             resolves: 0,
             probeDirs: 0,
           });
+          expect(h.manifestHeaders).toEqual([]);
         } finally {
           rmSync(d.home, { recursive: true, force: true });
         }
@@ -183,6 +185,12 @@ describe("runDoctor", () => {
           const h = verboseFetchHarness(d, value);
           expect(await runDoctor(argv, h.deps)).toBe(0);
           expect(h.calls.gets).toBe(3);
+          // The MCP list is a static file: the key never travels to it.
+          expect(h.manifestHeaders).toHaveLength(1);
+          for (const names of h.manifestHeaders) {
+            expect(names).not.toContain("authorization");
+            expect(names).not.toContain("x-api-key");
+          }
           expect(h.calls.posts).toBe(argv.length === 0 ? 0 : 1);
           expect(h.calls.loads).toBe(1);
           expect(h.calls.probes).toBe(2);
@@ -401,6 +409,7 @@ describe("runDoctor", () => {
             resolves: 0,
             probeDirs: 0,
           });
+          expect(h.manifestHeaders).toEqual([]);
         } finally {
           rmSync(d.home, { recursive: true, force: true });
         }

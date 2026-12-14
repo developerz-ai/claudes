@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  appendFileSync,
   chmodSync,
   mkdirSync,
   mkdtempSync,
@@ -122,6 +123,24 @@ describe("readPrivateFile and privateFileMatches", () => {
   test("refuses a file larger than the cap", () => {
     withPrivateDir((_dir, file) => {
       expect(readPrivateFile(file, 3)).toBeUndefined();
+    });
+  });
+
+  test("refuses a file that grows past the cap after its size was checked", () => {
+    withPrivateDir((_dir, file) => {
+      // "payload\n" is 8 bytes, within the cap at the fstat; then it grows.
+      const grow = () => appendFileSync(file, "x".repeat(4096));
+      expect(readPrivateFile(file, 16, { afterStat: grow })).toBeUndefined();
+      expect(privateFileMatches(file, "payload\n")).toBe(false);
+    });
+  });
+
+  test("reads a file that grows but stays within the cap, and one exactly at it", () => {
+    withPrivateDir((_dir, file) => {
+      const grow = () => appendFileSync(file, "more\n");
+      expect(readPrivateFile(file, 13, { afterStat: grow })).toBe("payload\nmore\n");
+      expect(readPrivateFile(file, 13)).toBe("payload\nmore\n");
+      expect(readPrivateFile(file, 12)).toBeUndefined();
     });
   });
 

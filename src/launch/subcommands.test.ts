@@ -64,3 +64,21 @@ test("sessions and agents take the router's MCP config; remote-control and manag
     expect(takesMcpConfig(args)).toBe(false);
   }
 });
+
+test("a launch in Claude Code's strict MCP mode never takes the router's MCP config", () => {
+  for (const args of [
+    ["--strict-mcp-config"],
+    ["-p", "hi", "--strict-mcp-config"],
+    ["--strict-mcp-config", "--mcp-config=/tmp/mine.json"],
+    ["agents", "--strict-mcp-config"],
+  ]) {
+    expect(takesMcpConfig(args)).toBe(false);
+  }
+  for (const args of [
+    ["--strict-mcp-config=true"],
+    ["--strict-mcp-configs"],
+    ["--mcp-config=/tmp/mine.json"],
+  ]) {
+    expect(takesMcpConfig(args)).toBe(true);
+  }
+});
