@@ -85,7 +85,7 @@ claudes --version
 
 `bin/setup` installs the pinned dependencies; `bin/check` checks the project
 and builds the executable before the local global install. The final command
-exits 0 and prints the version in `package.json` (currently 0.6.0).
+exits 0 and prints the version in `package.json` (currently 0.7.0).
 Then run `claudes login --url <your router URL>` as described above; Claude
 Code (`claude`) must also be installed and on `PATH` to launch sessions.
 

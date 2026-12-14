@@ -525,4 +525,22 @@ describe("parseMcpConfig: the last copy", () => {
     ]);
     expect(parseMcpConfig(hiddenFromRawScan(keyed), KEY)).toBeUndefined();
   });
+
+  test("refuses a copy with a string still encoded after the last round scanned", () => {
+    const body = percentEncoded(KEY.slice(ROUTER_KEY_PREFIX.length));
+    for (const url of [
+      `https://k.example/${body.replaceAll("%", "%252525")}`,
+      "https://k.example/%2525252541",
+    ]) {
+      const nested = renderMcpConfig([{ name: "k", type: "http", url }]);
+      expect(parseMcpConfig(hiddenFromRawScan(nested), KEY)).toBeUndefined();
+    }
+    // Three rounds deep still settles inside the limit: that copy is reused.
+    const settled = renderMcpConfig([
+      { name: "k", type: "http", url: "https://k.example/%252541" },
+    ]);
+    expect(parseMcpConfig(settled, KEY)).toEqual([
+      { name: "k", type: "http", url: "https://k.example/%252541" },
+    ]);
+  });
 });
