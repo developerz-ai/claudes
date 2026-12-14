@@ -199,7 +199,8 @@ router bills that model for your key, from its `billing_class`: `sub` (a
 subscription), `metered` (pay per token) or `free` — for example
 `sub · 1M context · 128K output`. A model a subscription and a metered account
 both serve shows `sub` while the subscription would take the request, and
-`metered` while it is cooling down. The picker is a snapshot taken at launch;
+`metered` while it is cooling down: `sub` does not mean no metered fallback
+exists, because the router reports only the cheapest class. The picker is a snapshot taken at launch;
 `claudes profile models` shows the live value:
 
 ```text
