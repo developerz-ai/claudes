@@ -162,6 +162,11 @@ downgrades. `claudes update --check` only reports whether a newer version is
 published, and exits 0 either way. Nothing is checked or updated unless you
 run the command.
 
+The install comes from the same registry the version was read from,
+`registry.npmjs.org`, even when your npm or bun settings name another registry
+for the `@developerz.ai` scope; the package manager still checks the package's
+integrity.
+
 It needs no router and no login, and the package manager runs without your
 router key or Anthropic credentials in its environment. The registry request
 ignores `HTTPS_PROXY` unless you set `NODE_USE_ENV_PROXY=1`. From a checkout, a
@@ -264,8 +269,9 @@ Context windows are per model. For every served model the router gives a size
 for, the generated settings carry `modelSettings.<id>.autoCompactWindow`, so
 `/context`, the status line and auto-compaction follow a `/model` switch, and a
 subagent on another model gets that model's window. For a model listed without
-a size claudes sets nothing: Claude Code assumes its own default (1M in
-2.1.346) and the status line shows `?`. A configured `maxContextTokens` sizes
+a size claudes sets nothing and Claude Code uses its own figure: the known window
+of a Claude model, or 1M (in 2.1.346) for any other, where the status line shows
+`?` instead. A configured `maxContextTokens` sizes
 every model instead, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or
 `CLAUDE_CODE_MAX_CONTEXT_TOKENS` from your shell take precedence. A window you
 saved yourself in Claude Code's settings wins too.
@@ -439,7 +445,7 @@ use.
 | 1    | `claudes doctor` had at least one FAIL                                                                                    | (the FAIL lines themselves)                                                                                                                                                                                                                                                                                      |
 | 64   | `claudes doctor` got an unsupported argument; `--help` is only accepted on its own, where it prints the usage and exits 0 | `claudes doctor: unknown argument #1\nusage: claudes doctor [--live] [--profile <name>]`                                                                                                                                                                                                                         |
 | 64   | `claudes login` ran without `--url` and the profile has no saved URL                                                      | `usage: claudes login [--profile <name>] [--url <router-url>] [--opus <model-id>] [--sonnet <model-id>] [--haiku <model-id>] [--fable <model-id>]\n\nThe router key is read from the "Router key: " prompt, or from the first line of\nstdin when it is piped; it is never accepted as a command-line argument.` |
-| 64   | `claudes update` got an argument other than `--check`                                                                     | `claudes update: unknown argument #1\nusage: claudes update [--check]`                                                                                                                                                                                                                                           |
+| 64   | `claudes update` got an argument other than `--check`                                                                     | `claudes update: unknown argument #<name>\nusage: claudes update [--check]`                                                                                                                                                                                                                                      |
 | 64   | `claudes update` cannot tell whether npm or bun installed this copy: a checkout, a linked build, another manager          | `claudes update: cannot tell which package manager installed this copy; update it with the one that did: npm install -g @developerz.ai/claudes@<version> or bun install -g @developerz.ai/claudes@<version>`                                                                                                     |
 | 69   | `claudes update` got no usable version from the npm registry                                                              | `claudes update: could not read the latest version from the npm registry (<name>)`                                                                                                                                                                                                                               |
 | 127  | `claudes update`: the package manager that installed claudes is missing from `PATH`                                       | `claudes update: <name> not found on PATH; once it is, run: <name> install -g @developerz.ai/claudes@<version>`                                                                                                                                                                                                  |

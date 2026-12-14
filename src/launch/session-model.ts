@@ -195,6 +195,12 @@ export function modelDefaults(
 }
 
 /**
+ * Linux refuses to start a process with a variable of 128 KiB or more, and this
+ * one only improves a label: a larger roster goes without it.
+ */
+const MAX_MODEL_WINDOWS = 64 * 1024;
+
+/**
  * What the status line needs to size each model: the router's window, or null
  * for a custom model it does not size. A Claude model without one is left out,
  * because Claude Code knows its window.
@@ -258,9 +264,10 @@ export function sessionModel(
     }
   }
   env[WINDOW_MARKER] = generated.join(",");
-  env[MODEL_WINDOWS_VAR] = JSON.stringify(
+  const windows = JSON.stringify(
     config.maxContextTokens === undefined ? routerWindows(catalog) : {},
   );
+  env[MODEL_WINDOWS_VAR] = Buffer.byteLength(windows) > MAX_MODEL_WINDOWS ? "{}" : windows;
   // The auto-compact window, when the environment sets one, overrides every
   // model's own; without it only a custom model follows the context limit.
   const windowName =

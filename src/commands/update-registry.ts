@@ -2,10 +2,13 @@ import { Buffer } from "node:buffer";
 import type { FetchLike } from "../router/client";
 import { errorName } from "../router/errors";
 
+export const PACKAGE_SCOPE = "@developerz.ai";
 /** The one name claudes is published under; the unscoped `claudes` is someone else's. */
-export const PACKAGE_NAME = "@developerz.ai/claudes";
+export const PACKAGE_NAME = `${PACKAGE_SCOPE}/claudes`;
+/** Where the version is read and where the install is pinned to: never two registries. */
+export const REGISTRY = "https://registry.npmjs.org/";
 
-const LATEST_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`;
+const LATEST_URL = `${REGISTRY}${PACKAGE_NAME}/latest`;
 const TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 2 ** 20; // one version's manifest is a few KiB
 /** Releases are plain x.y.z; the version also becomes an argument of the install. */

@@ -166,6 +166,17 @@ test("every sized model carries its own auto-compact window, so it follows /mode
   }
 });
 
+test("a roster too large for one environment variable goes without its window labels", () => {
+  const huge = resolveCatalog(
+    config,
+    Array.from({ length: 8_000 }, (_, n) => ({
+      id: `vendor/model-${String(n).padStart(8, "0")}`,
+      contextTokens: 128_000,
+    })),
+  );
+  expect(sessionModel(config, huge, {}, undefined, undefined).env[MODEL_WINDOWS_VAR]).toBe("{}");
+});
+
 test("the environment carries only whole-session windows: the shell's and the profile override", () => {
   // The router's windows are per model, so no launch model's size is pinned for the session.
   for (const launch of ["opus[1m]", "provider/custom", "provider/unknown"]) {

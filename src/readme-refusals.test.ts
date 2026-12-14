@@ -454,7 +454,10 @@ function scenarios(): Scenario[] {
     },
     {
       when: "`claudes update` got an argument other than `--check`",
-      run: async () => [await update(["--nonsense"])],
+      run: async () => [
+        { ...(await update(["--nonsense"])), name: "1" },
+        { ...(await update(["--check", "--nonsense"])), name: "2" },
+      ],
     },
     {
       when: "cannot tell whether npm or bun",

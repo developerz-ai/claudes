@@ -114,7 +114,10 @@ function windowLabel(
   model: unknown,
   windows: Readonly<Record<string, unknown>>,
 ): string | undefined {
-  const routed = typeof model === "string" && Object.hasOwn(windows, model) ? windows[model] : 0;
+  // `claude-opus-4-8[1m]` is served as, and listed under, its undecorated id.
+  const ids = typeof model === "string" ? [model, model.replace(/\[1m\]$/, "")] : [];
+  const id = ids.find((candidate) => Object.hasOwn(windows, candidate));
+  const routed = id === undefined ? undefined : windows[id];
   if (routed === null) return "?";
   const sizes = [reported, finite(routed)].filter((size) => size !== undefined && size > 0);
   return sizes.length === 0 ? undefined : tokenLabel(Math.min(...(sizes as number[])));

@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve as resolvePath } from "node:path";
 import type { Env } from "../config/paths";
 import { ROUTER_KEY_PREFIX } from "../config/schema";
 import { type RunProc, realRunProc } from "../doctor/run-proc";
@@ -7,7 +9,7 @@ import { buildChildEnv } from "../launch/env";
 import { resolveExecutable, runningScriptPath } from "../launch/run";
 import type { FetchLike } from "../router/client";
 import { VERSION } from "../version";
-import { isNewer, latestVersion, PACKAGE_NAME } from "./update-registry";
+import { isNewer, latestVersion, PACKAGE_NAME, PACKAGE_SCOPE, REGISTRY } from "./update-registry";
 
 /** The one usage text: the refusal quotes it, and the help output reuses it. */
 export const USAGE = "usage: claudes update [--check]";
@@ -100,20 +102,29 @@ async function installVersion(target: string, deps: UpdateDeps): Promise<number>
   }
   const { manager } = layout;
   const env = withoutCredentials(deps.env);
-  const command = deps.resolveExecutable(manager, env);
-  if (command === undefined) {
+  const found = deps.resolveExecutable(manager, env);
+  if (found === undefined) {
     deps.stderr(
       `claudes update: ${manager} not found on PATH; once it is, run: ${byHand(manager, target)}\n`,
     );
     return 127;
   }
+  // A relative PATH entry would stop resolving in the install's own directory.
+  const command = resolvePath(found);
   if (manager === "npm" && !(await npmOwns(layout.root, command, env, deps.runProc))) {
     return refuseUnknownOwner(target, deps);
   }
 
   deps.stdout(`updating claudes ${deps.version} to ${target} with ${manager}\n`);
-  const options = manager === "bun" ? bunOptions(layout.root, env) : { env };
-  if (!(await deps.install(command, installArgs(target), options))) {
+  const installed =
+    manager === "bun"
+      ? await bunInstall(layout.root, command, target, env, deps.install)
+      : await deps.install(
+          command,
+          installArgs(target, `--${PACKAGE_SCOPE}:registry=${REGISTRY}`),
+          { env },
+        );
+  if (!installed) {
     deps.stderr(`claudes update: the install failed; run it by hand: ${byHand(manager, target)}\n`);
     return 1;
   }
@@ -169,14 +180,28 @@ async function npmOwns(root: string, npm: string, env: Env, runProc: RunProc): P
 
 /**
  * Bun takes its global directory from the environment, so it is pinned to the
- * running copy's. The install runs from there too: bun reads the working
- * directory's bunfig.toml and .npmrc, which could name another registry.
+ * running copy's, and the install runs from there, out of reach of a project's
+ * own bun settings. A registry configured for the scope beats bun's --registry;
+ * only a --config file overrides it, on top of the user's other settings.
  */
-function bunOptions(root: string, env: Env): InstallOptions {
-  return {
-    env: { ...env, BUN_INSTALL: root, BUN_INSTALL_GLOBAL_DIR: `${root}/install/global` },
-    cwd: root,
-  };
+async function bunInstall(
+  root: string,
+  bun: string,
+  target: string,
+  env: Env,
+  install: UpdateDeps["install"],
+): Promise<boolean> {
+  const dir = mkdtempSync(join(tmpdir(), "claudes-update-"));
+  try {
+    const config = join(dir, "bunfig.toml");
+    writeFileSync(config, `[install.scopes]\n"${PACKAGE_SCOPE}" = "${REGISTRY}"\n`);
+    return await install(bun, installArgs(target, `--config=${config}`), {
+      env: { ...env, BUN_INSTALL: root, BUN_INSTALL_GLOBAL_DIR: `${root}/install/global` },
+      cwd: root,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** The launcher's strip, plus any variable holding a router key: no config is read to know which. */
@@ -188,8 +213,8 @@ function withoutCredentials(parent: Env): Env {
   );
 }
 
-function installArgs(version: string): string[] {
-  return ["install", "-g", `${PACKAGE_NAME}@${version}`];
+function installArgs(version: string, ...flags: string[]): string[] {
+  return ["install", "-g", ...flags, `${PACKAGE_NAME}@${version}`];
 }
 
 function byHand(manager: Layout["manager"], version: string): string {

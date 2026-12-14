@@ -141,6 +141,9 @@ describe("renderStatusLine", () => {
     // A model the launcher did not list keeps Claude Code's figure.
     expect(line("claude-opus-4-8", 1_000_000)).toMatch(/ 48\.2k\/1M$/);
     expect(line("gpt-6.3-astra", undefined)).toMatch(/ 48\.2k\/922k$/);
+    // A `[1m]` id is listed under its undecorated name; an exact match still comes first.
+    expect(line("gpt-6.3-astra[1m]", 1_000_000)).toMatch(/ 48\.2k\/922k$/);
+    expect(line("x[1m]", 1_000_000, { x: 200_000, "x[1m]": 500_000 })).toMatch(/\/500k$/);
     // Only a positive number is a window; a prototype name is not a model.
     for (const bad of ["922000", -1, 0, Number.NaN, {}, true]) {
       expect(line("gpt-6.3-astra", 1_000_000, { "gpt-6.3-astra": bad })).toMatch(/\/1M$/);

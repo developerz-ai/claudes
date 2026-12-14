@@ -381,6 +381,33 @@ test("launch installs the current picker and replaces a retired saved model with
   expect(readFileSync(userSettings, "utf8")).toBe(saved);
 });
 
+test("a custom model's provider effort and window reach the written settings", async () => {
+  const fetch: FetchLike = async (url, init) =>
+    url.endsWith("/healthz")
+      ? healthyFetch(url, init)
+      : Response.json({
+          data: [
+            {
+              id: "unreleased-model-9",
+              max_input_tokens: 872_000,
+              reasoning: { supported: true, default: "low" },
+            },
+          ],
+        });
+  expect(
+    await h.drive(["-p", "hello"], {
+      env: { HOME: h.home, PATH: h.binDir },
+      fetch,
+      spawnScript: (child) => child.emit("exit", 0, null),
+    }),
+  ).toBe(0);
+  const written = JSON.parse(readFileSync(settingsPath(h), "utf8")) as Settings;
+  expect(written.modelSettings?.["unreleased-model-9"]).toEqual({
+    effortLevel: "low",
+    autoCompactWindow: 872_000,
+  });
+});
+
 test("an unknown or absent billing_class launches with no marker on that model", async () => {
   const fetch: FetchLike = async (url, init) =>
     url.endsWith("/healthz")

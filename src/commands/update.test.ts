@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { ProcResult } from "../doctor/run-proc";
 import { KEY } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
@@ -153,7 +162,12 @@ describe("claudes update: installing", () => {
     expect(result.installs).toEqual([
       {
         command: "/fake/bin/npm",
-        args: ["install", "-g", `${PACKAGE}@0.6.0`],
+        args: [
+          "install",
+          "-g",
+          "--@developerz.ai:registry=https://registry.npmjs.org/",
+          `${PACKAGE}@0.6.0`,
+        ],
         options: { env: { PATH: "/fake/bin", HOME: root } },
       },
     ]);
@@ -174,7 +188,7 @@ describe("claudes update: installing", () => {
     expect(result.installs).toEqual([
       {
         command: "/fake/bin/bun",
-        args: ["install", "-g", `${PACKAGE}@0.6.0`],
+        args: ["install", "-g", expect.stringMatching(/^--config=\//), `${PACKAGE}@0.6.0`],
         options: {
           cwd: root,
           env: {
@@ -280,19 +294,77 @@ describe("claudes update: installing", () => {
     const clean = { PATH: "/fake/bin", HTTPS_PROXY: "http://proxy.invalid" };
     expect(seen).toEqual([clean, clean]);
     expect(result.installs[0]?.options.env).toEqual(clean);
+    assertNoKeyFragment(result.out + result.err, KEY);
+  });
+
+  test("bun really runs: from a relative PATH entry, with the scope pinned and no credentials", async () => {
+    // Records what it was given; the copy it is meant to replace is a fake.
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "bun"),
+      `#!/bin/sh
+pwd -P > "$RECORD/cwd"
+env > "$RECORD/env"
+printf '%s\\n' "$3" > "$RECORD/config-flag"
+cat "\${3#--config=}" > "$RECORD/config"
+`,
+    );
+    chmodSync(join(bin, "bun"), 0o755);
+    const record = join(root, "record");
+    mkdirSync(record);
+    const result = await drive([], {
+      deps: {
+        env: {
+          PATH: `${relative(process.cwd(), bin)}:/usr/bin:/bin`,
+          RECORD: record,
+          ANTHROPIC_API_KEY: "credential-sentinel",
+          ROUTER_KEY: KEY,
+        },
+        scriptPath: join(root, "install/global", SCRIPT),
+        resolveExecutable: realUpdateDeps().resolveExecutable,
+        install: realUpdateDeps().install,
+      },
+    });
+    expect(result).toMatchObject({ code: 0, err: "" });
+    const recorded = (name: string) => readFileSync(join(record, name), "utf8");
+    expect(recorded("cwd")).toBe(`${root}\n`);
+    expect(recorded("env")).not.toContain("credential-sentinel");
+    assertNoKeyFragment(recorded("env"), KEY);
+    expect(recorded("config")).toBe(
+      '[install.scopes]\n"@developerz.ai" = "https://registry.npmjs.org/"\n',
+    );
+    // The throwaway config is gone again.
+    expect(existsSync(recorded("config-flag").trim().replace("--config=", ""))).toBe(false);
   });
 });
 
 describe("the real install seam", () => {
-  test("passes arguments without a shell and reports the exit status", async () => {
+  test("passes arguments without a shell, its own cwd and env only, and reports the exit", async () => {
     const { install } = realUpdateDeps();
     const script = join(root, "manager");
-    // Succeeds only when the metacharacters arrive as one literal argument.
-    writeFileSync(script, '#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = \'a; exit 1 $(x)\' ]\n');
+    const sentinel = "CLAUDES_TEST_INHERITED_CREDENTIAL";
+    // Succeeds only when the metacharacters arrive as one literal argument, in
+    // the given cwd, without the variable only the parent process has.
+    writeFileSync(
+      script,
+      `#!/bin/sh
+[ "$#" = 1 ] && [ "$1" = 'a; exit 1 $(x)' ] && [ "$(pwd -P)" = '${join(root, "cwd")}' ] &&
+  [ -z "\${${sentinel}+set}" ]
+`,
+    );
     chmodSync(script, 0o755);
     mkdirSync(join(root, "cwd"));
     const options = { env: { PATH: "/usr/bin:/bin" }, cwd: join(root, "cwd") };
-    expect(await install(script, ["a; exit 1 $(x)"], options)).toBe(true);
+    process.env[sentinel] = "secret";
+    try {
+      expect(await install(script, ["a; exit 1 $(x)"], options)).toBe(true);
+      expect(await install(script, ["a; exit 1 $(x)"], { ...options, cwd: root })).toBe(false);
+      const leaking = { ...options, env: { ...options.env, [sentinel]: "secret" } };
+      expect(await install(script, ["a; exit 1 $(x)"], leaking)).toBe(false);
+    } finally {
+      delete process.env[sentinel];
+    }
     expect(await install(script, ["other"], options)).toBe(false);
     expect(await install(join(root, "missing"), [], options)).toBe(false);
   });
