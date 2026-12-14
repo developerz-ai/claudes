@@ -78,12 +78,26 @@ export async function health(
 export const BILLING_CLASSES = ["subscription", "metered", "free"] as const;
 export type BillingClass = (typeof BILLING_CLASSES)[number];
 
+/** Claude Code's effort levels. */
+const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+/** The row's `reasoning.default`; any other shape or level is dropped, never refused. */
+function defaultEffort(reasoning: unknown): EffortLevel | undefined {
+  if (typeof reasoning !== "object" || reasoning === null) return undefined;
+  const value = (reasoning as { default?: unknown }).default;
+  return EFFORT_LEVELS.find((level) => level === value);
+}
+
 export interface ModelEntry {
   readonly id: string;
   readonly displayName?: string;
   readonly contextTokens?: number;
   readonly maxOutputTokens?: number;
   readonly resolvedModel?: string;
+  /** The provider's own default reasoning effort, when it is one Claude Code has. */
+  readonly defaultEffort?: EffortLevel;
   readonly billingClass?: BillingClass;
   /**
    * The router's `billing_classes` (2.92.0 on): every class the model may be
@@ -174,6 +188,7 @@ export async function models(
       contextTokens: positiveSize(row.max_input_tokens) ?? positiveSize(row.context_length),
       maxOutputTokens: positiveSize(row.max_tokens) ?? positiveSize(row.max_completion_tokens),
       resolvedModel: safeId(row.resolved_model, key) ? row.resolved_model : undefined,
+      defaultEffort: defaultEffort(row.reasoning),
       billingClass: billingClass(row.billing_class),
       billingClasses: billingClasses(row.billing_classes),
     });

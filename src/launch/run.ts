@@ -27,7 +27,7 @@ import {
 } from "./provider-switches";
 import {
   explicitModel,
-  modelEffortDefaults,
+  modelDefaults,
   readSavedModel,
   savedStatusLine,
   sessionModel,
@@ -211,7 +211,7 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
   const settings = buildSettings(config, deps, deps.env, profile, {
     catalog,
     model,
-    effortDefaults: modelEffortDefaults(catalog, deps.env, userArgs),
+    modelDefaults: modelDefaults(config, catalog, deps.env, userArgs),
     bypassPermissions: !restrictedSession(userArgs),
     routerVersion: probe.routerVersion,
     statusLine: !savedStatusLine(deps.env, process.cwd(), userArgs),

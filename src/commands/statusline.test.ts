@@ -108,6 +108,48 @@ describe("renderStatusLine", () => {
     expect(line({ current_usage: null, context_window_size: 200_000 })).toMatch(/10%$/);
     expect(line({ context_window_size: 200_000 })).toMatch(/10%$/);
   });
+
+  test("the window is the router's for a model Claude Code does not recognise", () => {
+    const windows = {
+      "gpt-6.3-astra": 922_000,
+      "claude-haiku-4-5": 1_000_000,
+      "deepseek-v4": null,
+    };
+    const line = (id: string, size: unknown, known: Record<string, unknown> = windows): string =>
+      renderStatusLine(
+        {
+          model: { id },
+          context_window: {
+            used_percentage: 10,
+            context_window_size: size,
+            current_usage: {
+              input_tokens: 48_200,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+          },
+        },
+        "default",
+        known,
+      );
+    // Claude Code assumes 1M for an id it does not know; the router says 922K.
+    expect(line("gpt-6.3-astra", 1_000_000)).toMatch(/ 48\.2k\/922k$/);
+    // Claude Code's own figure wins when it is the smaller: it never works past it.
+    expect(line("claude-haiku-4-5", 200_000)).toMatch(/ 48\.2k\/200k$/);
+    // A model the router does not size is shown as unknown, not as the assumed 1M.
+    expect(line("deepseek-v4", 1_000_000)).toMatch(/ 48\.2k\/\?$/);
+    // A model the launcher did not list keeps Claude Code's figure.
+    expect(line("claude-opus-4-8", 1_000_000)).toMatch(/ 48\.2k\/1M$/);
+    expect(line("gpt-6.3-astra", undefined)).toMatch(/ 48\.2k\/922k$/);
+    // A `[1m]` id is listed under its undecorated name; an exact match still comes first.
+    expect(line("gpt-6.3-astra[1m]", 1_000_000)).toMatch(/ 48\.2k\/922k$/);
+    expect(line("x[1m]", 1_000_000, { x: 200_000, "x[1m]": 500_000 })).toMatch(/\/500k$/);
+    // Only a positive number is a window; a prototype name is not a model.
+    for (const bad of ["922000", -1, 0, Number.NaN, {}, true]) {
+      expect(line("gpt-6.3-astra", 1_000_000, { "gpt-6.3-astra": bad })).toMatch(/\/1M$/);
+    }
+    expect(line("constructor", 1_000_000)).toMatch(/\/1M$/);
+  });
 });
 
 describe("runStatusline", () => {
@@ -139,6 +181,25 @@ describe("runStatusline", () => {
       "[work] · glm-5.4 · effort:medium · \x1b[32m▓▓░░░░░░░░\x1b[0m 21% 48.2k/1M\n",
     ]);
     expect(err).toEqual([]);
+  });
+
+  test("sizes the model from the launcher's windows, and ignores ones it cannot read", async () => {
+    const run = async (windows: string | undefined): Promise<string> => {
+      const out: string[] = [];
+      await runStatusline([], {
+        windows,
+        key: () => KEY,
+        read: async () => JSON.stringify(FULL),
+        stdout: (text) => out.push(text),
+        stderr: () => {},
+      });
+      return out.join("");
+    };
+    expect(await run('{"glm-5.4":131072}')).toMatch(/48\.2k\/131\.1k\n$/);
+    expect(await run('{"glm-5.4":null}')).toMatch(/48\.2k\/\?\n$/);
+    for (const unreadable of [undefined, "", "not JSON", "[131072]", "null", '"glm-5.4"']) {
+      expect(await run(unreadable)).toMatch(/48\.2k\/1M\n$/);
+    }
   });
 
   test("unreadable, empty, malformed or oversized input prints nothing and still exits 0", async () => {

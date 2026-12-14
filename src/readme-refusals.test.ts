@@ -7,6 +7,7 @@ import { runKey } from "./commands/key";
 import { runLogin } from "./commands/login";
 import type { StdinLike } from "./commands/login-input";
 import { runProfile } from "./commands/profile";
+import { realUpdateDeps, runUpdate, type UpdateDeps } from "./commands/update";
 import { MISSING_CONFIG_MESSAGE } from "./config/load";
 import { profileFile } from "./config/paths";
 import { writeConfig } from "./config/store";
@@ -49,6 +50,8 @@ interface Observed {
   readonly code: number;
   readonly text: string;
   readonly name?: string;
+  /** The value of the message template's `<version>`, in the update rows. */
+  readonly version?: string;
   readonly spawned?: boolean;
 }
 
@@ -96,6 +99,38 @@ function noConfigDoctorDeps(out: string[], err: string[]): DoctorDeps {
     stdout: (text) => out.push(text),
     stderr: (text) => err.push(text),
   };
+}
+
+/**
+ * `claudes update` from 0.5.0 to a published 0.6.0, with the registry and the
+ * package managers faked. By default the copy sits in an npm global prefix
+ * ("/") that the fake npm owns.
+ */
+async function update(
+  argv: readonly string[],
+  overrides: Partial<UpdateDeps> = {},
+): Promise<Observed> {
+  const err: string[] = [];
+  const code = await runUpdate(argv, {
+    ...realUpdateDeps(),
+    version: "0.5.0",
+    nodePath: "/fake/node",
+    scriptPath: "/lib/node_modules/@developerz.ai/claudes/dist/claudes.js",
+    fetch: async () => new Response(JSON.stringify({ version: "0.6.0" })),
+    resolveExecutable: (name) => `/fake/bin/${name}`,
+    runProc: async (command) => ({
+      ok: true,
+      code: 0,
+      signal: null,
+      timedOut: false,
+      stdout: command === "/fake/node" ? "0.5.0" : "/",
+    }),
+    install: async () => true,
+    stdout: () => {},
+    stderr: (text) => err.push(text),
+    ...overrides,
+  });
+  return { code, text: err.join(""), version: "0.6.0" };
 }
 
 /**
@@ -417,6 +452,40 @@ function scenarios(): Scenario[] {
         return [{ code, text: err.join("") }];
       },
     },
+    {
+      when: "`claudes update` got an argument other than `--check`",
+      run: async () => [
+        { ...(await update(["--nonsense"])), name: "1" },
+        { ...(await update(["--check", "--nonsense"])), name: "2" },
+      ],
+    },
+    {
+      when: "cannot tell whether npm or bun",
+      run: async () => [await update([], { scriptPath: "/src/claudes/dist/claudes.js" })],
+    },
+    {
+      when: "got no usable version from the npm registry",
+      run: async () => [
+        {
+          ...(await update([], { fetch: async () => new Response(null, { status: 503 }) })),
+          name: "HTTP 503",
+        },
+      ],
+    },
+    {
+      when: "the package manager that installed claudes is missing from",
+      run: async () => [
+        { ...(await update([], { resolveExecutable: () => undefined })), name: "npm" },
+      ],
+    },
+    {
+      when: "the package manager's install failed",
+      run: async () => [{ ...(await update([], { install: async () => false })), name: "npm" }],
+    },
+    {
+      when: "the installed copy does not report the new version",
+      run: async () => [{ ...(await update([])), name: "npm" }],
+    },
   ];
 }
 
@@ -509,18 +578,19 @@ async function assertRowsMatchScenarios(rows: RefusalRow[], list: Scenario[]): P
         continue;
       }
 
-      expect(one.text).toBe(`${expectedMessage(row, one.name)}\n`);
+      expect(one.text).toBe(`${expectedMessage(row, one)}\n`);
     }
   }
 }
 
 /**
- * The row's message with its `<name>` template filled in — the one row that
- * names the variable the refusal names.
+ * The row's message with its `<name>` and `<version>` templates filled in: the
+ * variable, manager or reason the refusal names, and the version of an update.
  */
-function expectedMessage(row: RefusalRow, name: string | undefined): string {
-  const message = row.message ?? "";
-  return name === undefined ? message : message.replace("<name>", name);
+function expectedMessage(row: RefusalRow, { name, version }: Observed): string {
+  return (row.message ?? "")
+    .replaceAll("<name>", name ?? "<name>")
+    .replaceAll("<version>", version ?? "<version>");
 }
 
 describe("README refusals and exit codes table", () => {

@@ -167,3 +167,24 @@ test("the picker shows a metered fallback behind a subscription", () => {
     },
   ]);
 });
+
+test("a picker row labels a window in round units and never overstates it", () => {
+  const rows = [
+    { id: "gpt-6.3-astra", contextTokens: 922_000, maxOutputTokens: 128_000 },
+    { id: "glm-5.4", contextTokens: 131_072 },
+    { id: "binary-1m", contextTokens: 1_048_576 },
+    { id: "wide", contextTokens: 1_150_000 },
+    { id: "tiny", contextTokens: 999 },
+    { id: "deepseek-v4" },
+  ];
+  const picker = resolveCatalog(sampleConfig({ pins: {} }), rows).picker;
+  expect(Object.fromEntries(picker.map((row) => [row.model, row.description]))).toEqual({
+    "gpt-6.3-astra": "922K context · 128K output",
+    "glm-5.4": "131K context",
+    "binary-1m": "1M context",
+    wide: "1.1M context",
+    tiny: "999 context",
+    // No size from the router: the row says nothing rather than a guess.
+    "deepseek-v4": undefined,
+  });
+});

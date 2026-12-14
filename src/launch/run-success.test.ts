@@ -95,6 +95,7 @@ function expectedEnvKeys(parentOnly: readonly string[]): string[] {
     "ANTHROPIC_DEFAULT_FABLE_MODEL",
     "ANTHROPIC_MODEL",
     "CLAUDES_GENERATED_WINDOWS",
+    "CLAUDES_MODEL_WINDOWS",
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
     ...Object.keys(disabledEnv()),
     "ANTHROPIC_AUTH_TOKEN",
@@ -369,11 +370,42 @@ test("launch installs the current picker and replaces a retired saved model with
   const next = await launch();
   expect(next.model).toBe("opus");
   expect(next.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe(liveId);
-  expect(next.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("128000");
+  // The router's window rides with the model, not with the session's environment.
+  expect(next.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+  expect(next.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBeUndefined();
+  expect(next.modelSettings).toEqual({ [liveId]: { autoCompactWindow: 128000 } });
+  expect(next.env.CLAUDES_MODEL_WINDOWS).toBe(JSON.stringify({ [liveId]: 128000 }));
   expect(next.modelPicker?.options).toEqual([
     { model: liveId, label: liveId, description: "128K context" },
   ]);
   expect(readFileSync(userSettings, "utf8")).toBe(saved);
+});
+
+test("a custom model's provider effort and window reach the written settings", async () => {
+  const fetch: FetchLike = async (url, init) =>
+    url.endsWith("/healthz")
+      ? healthyFetch(url, init)
+      : Response.json({
+          data: [
+            {
+              id: "unreleased-model-9",
+              max_input_tokens: 872_000,
+              reasoning: { supported: true, default: "low" },
+            },
+          ],
+        });
+  expect(
+    await h.drive(["-p", "hello"], {
+      env: { HOME: h.home, PATH: h.binDir },
+      fetch,
+      spawnScript: (child) => child.emit("exit", 0, null),
+    }),
+  ).toBe(0);
+  const written = JSON.parse(readFileSync(settingsPath(h), "utf8")) as Settings;
+  expect(written.modelSettings?.["unreleased-model-9"]).toEqual({
+    effortLevel: "low",
+    autoCompactWindow: 872_000,
+  });
 });
 
 test("an unknown or absent billing_class launches with no marker on that model", async () => {

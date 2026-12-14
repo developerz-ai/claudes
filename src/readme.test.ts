@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DOCTOR_FLAGS, type DoctorDeps, runDoctor } from "./commands/doctor";
 import { LOGIN_FLAGS, parseLoginArgs } from "./commands/login-args";
+import { realUpdateDeps, runUpdate, UPDATE_FLAGS } from "./commands/update";
 import { MISSING_CONFIG_MESSAGE } from "./config/load";
 import { dispatch, HELP_SCOPES, type HelpScope, VERSION_FLAGS } from "./dispatch";
 import { HELP_FLAGS, HELP_SCOPE_FLAGS, HELP_TEXTS } from "./help";
@@ -40,7 +41,7 @@ const brainSource = readFileSync(new URL("../CLAUDE.md", import.meta.url), "utf8
  * spellings and the README has to document them.
  */
 const OWNED_FLAGS: readonly string[] = [
-  ...new Set([...VERSION_FLAGS, ...HELP_FLAGS, ...LOGIN_FLAGS, ...DOCTOR_FLAGS]),
+  ...new Set([...VERSION_FLAGS, ...HELP_FLAGS, ...LOGIN_FLAGS, ...DOCTOR_FLAGS, ...UPDATE_FLAGS]),
 ];
 
 /** Undocumented owned spellings require a reason; remove exceptions once documented. */
@@ -254,6 +255,20 @@ const CLAUDES_FLAG_CHECKS: Readonly<Record<string, () => Promise<void>>> = {
     expect(code).toBe(1);
     expect(out.join("")).toContain("live request skipped");
   },
+  "--check": async () => {
+    const out: string[] = [];
+    const code = await runUpdate(["--check"], {
+      ...realUpdateDeps(),
+      version: "0.5.0",
+      fetch: async () => new Response(JSON.stringify({ version: "0.6.0" })),
+      install: async () => {
+        throw new Error("readme test: --check must not install");
+      },
+      stdout: (text) => out.push(text),
+    });
+    expect(code).toBe(0);
+    expect(out.join("")).toContain("claudes 0.6.0 is available");
+  },
 };
 
 function assertOwnedFlagCoverage(
@@ -464,6 +479,7 @@ describe("README and help output contract", () => {
       { scope: "top", flag: "--model" },
       { scope: "login", flag: "--url" },
       { scope: "doctor", flag: "--live" },
+      { scope: "update", flag: "--check" },
     ];
     for (const { scope, flag } of cases) {
       const texts: Readonly<Record<HelpScope, string>> = {

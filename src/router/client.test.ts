@@ -788,6 +788,31 @@ test("models keeps a known billing_classes set in spend order and drops a malfor
   ]);
 });
 
+test("models keeps the provider's default effort and drops a level Claude Code lacks", async () => {
+  const reasoning = (value: unknown) => ({ supported: true, default: value });
+  const { fetchImpl } = stubFetch({
+    modelsBody: JSON.stringify({
+      data: [
+        { id: "unreleased-model-9", max_input_tokens: 777_000, reasoning: reasoning("xhigh") },
+        { id: "unknown-level", reasoning: reasoning("galactic") },
+        { id: "wrong-type", reasoning: reasoning(3) },
+        { id: "not-an-object", reasoning: "low" },
+        { id: "null", reasoning: null },
+        { id: "absent" },
+      ],
+    }),
+  });
+  const rows = await models(BASE, KEY, fetchImpl);
+  expect(rows.map((row) => [row.id, row.contextTokens, row.defaultEffort])).toEqual([
+    ["unreleased-model-9", 777_000, "xhigh"],
+    ["unknown-level", undefined, undefined],
+    ["wrong-type", undefined, undefined],
+    ["not-an-object", undefined, undefined],
+    ["null", undefined, undefined],
+    ["absent", undefined, undefined],
+  ]);
+});
+
 test("models parses both size dialects and withholds hostile catalog fields", async () => {
   const fragment = KEY.slice(-8);
   const { fetchImpl } = stubFetch({
