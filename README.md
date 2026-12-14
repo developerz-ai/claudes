@@ -469,7 +469,8 @@ against a hostile agent.
 If you're also logged in to claude.ai, Claude Code says "auth may not work as
 expected". The router key wins: the session runs against your team's router
 regardless. `claudes doctor` reports a saved claude.ai login as INFO for
-exactly this reason.
+exactly this reason. MCP sign-ins, which Claude Code keeps in the same
+`.credentials.json`, do not count as one.
 
 ## Known gaps through Claude subscriptions
 
