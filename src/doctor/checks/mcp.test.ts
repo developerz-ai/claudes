@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { createServer, type Server } from "node:net";
 import type { FetchLike } from "../../router/client";
 import { MANIFEST_PATH } from "../../test-support/fixtures";
 import { assertNoKeyFragment } from "../../test-support/redact";
 import { KEY, sampleConfig } from "../harness";
 import type { CheckResult } from "../results";
-import { checkMcp } from "./mcp";
+import { checkMcp, loopbackPortInUse, type PortInUse } from "./mcp";
 
 /** A router whose MCP list answers `status` and `body`; records each request's headers. */
 function listAt(status: number, body = "", seen: Record<string, string>[] = []): FetchLike {
@@ -19,8 +20,12 @@ function list(servers: Record<string, unknown>): string {
   return JSON.stringify({ version: 1, servers });
 }
 
-async function run(fetch: FetchLike, env: Record<string, string> = {}): Promise<CheckResult[]> {
-  const results = await checkMcp({ config: sampleConfig(), env, fetch, timeoutMs: 50 });
+async function run(
+  fetch: FetchLike,
+  env: Record<string, string> = {},
+  portInUse?: PortInUse,
+): Promise<CheckResult[]> {
+  const results = await checkMcp({ config: sampleConfig(), env, fetch, timeoutMs: 50, portInUse });
   const text = results.map((r) => `${r.title}\n${r.fix ?? ""}`).join("\n");
   assertNoKeyFragment(text, KEY);
   // Doctor output is pasted into public issues: no URL, of the router or a server.
@@ -71,19 +76,81 @@ describe("checkMcp", () => {
     ]);
   });
 
-  test("a pinned callback port gets an INFO line naming the server and port", async () => {
+  test("a pinned callback port: INFO when free, WARN when taken, INFO when unknown", async () => {
+    const pinned = listAt(
+      200,
+      list({
+        chat: { url: "https://chat.example", oauth: { clientId: "1.2", callbackPort: 3118 } },
+      }),
+    );
+    expect(await run(pinned, {}, async () => false)).toEqual([
+      { status: "PASS", title: "1 MCP server from the router: chat" },
+      { status: "INFO", title: "chat signs in through localhost:3118; that port is free" },
+    ]);
+    expect(await run(pinned, {}, async () => true)).toEqual([
+      { status: "PASS", title: "1 MCP server from the router: chat" },
+      {
+        status: "WARN",
+        title:
+          "chat signs in through localhost:3118, and something on this machine is already listening there",
+        fix: "free port 3118 before you sign in to chat with /mcp",
+      },
+    ]);
+    for (const unknown of [async () => undefined, () => Promise.reject(new Error("boom"))]) {
+      expect(await run(pinned, {}, unknown)).toEqual([
+        { status: "PASS", title: "1 MCP server from the router: chat" },
+        { status: "INFO", title: "chat signs in through localhost:3118; that port must be free" },
+      ]);
+    }
+  });
+
+  test("each pinned port is probed once, and a server without one is not probed", async () => {
+    const probed: number[] = [];
     const results = await run(
       listAt(
         200,
         list({
-          chat: { url: "https://chat.example", oauth: { clientId: "1.2", callbackPort: 3118 } },
+          alpha: { url: "https://a.example", oauth: { callbackPort: 3118 } },
+          beta: { url: "https://b.example", oauth: { callbackPort: 3118 } },
+          gamma: { url: "https://g.example", oauth: { callbackPort: 4000 } },
+          plain: { url: "https://p.example" },
         }),
       ),
+      {},
+      async (port) => {
+        probed.push(port);
+        return port === 4000;
+      },
     );
-    expect(results).toEqual([
-      { status: "PASS", title: "1 MCP server from the router: chat" },
-      { status: "INFO", title: "chat signs in through localhost:3118; that port must be free" },
+    expect(probed).toEqual([3118, 4000]);
+    expect(results.map((r) => [r.status, r.title])).toEqual([
+      ["PASS", "4 MCP servers from the router: alpha, beta, gamma, plain"],
+      ["INFO", "alpha signs in through localhost:3118; that port is free"],
+      ["INFO", "beta signs in through localhost:3118; that port is free"],
+      [
+        "WARN",
+        "gamma signs in through localhost:4000, and something on this machine is already listening there",
+      ],
     ]);
+  });
+
+  test("a callback port really held on this machine: WARN, with no seam", async () => {
+    const held = await listen("127.0.0.1");
+    try {
+      const results = await run(
+        listAt(
+          200,
+          list({ chat: { url: "https://chat.example", oauth: { callbackPort: held.port } } }),
+        ),
+      );
+      expect(results[1]).toEqual({
+        status: "WARN",
+        title: `chat signs in through localhost:${held.port}, and something on this machine is already listening there`,
+        fix: `free port ${held.port} before you sign in to chat with /mcp`,
+      });
+    } finally {
+      await close(held.server);
+    }
   });
 
   test("a skipped server: WARN naming it, never its value", async () => {
@@ -140,5 +207,32 @@ describe("checkMcp", () => {
     expect(result?.title).toBe(
       "the router's MCP server list was refused: it carries router key material",
     );
+  });
+});
+
+/** A real listener on `host`, on a port the OS picks (always above 1023). */
+async function listen(host: string): Promise<{ server: Server; port: number }> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, host, () => resolve());
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("no port");
+  return { server, port: address.port };
+}
+
+function close(server: Server): Promise<void> {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+describe("loopbackPortInUse", () => {
+  test("true while something listens on 127.0.0.1 or on every address; false once it stops", async () => {
+    for (const host of ["127.0.0.1", "0.0.0.0"]) {
+      const held = await listen(host);
+      expect([host, await loopbackPortInUse(held.port)]).toEqual([host, true]);
+      await close(held.server);
+      expect([host, await loopbackPortInUse(held.port)]).toEqual([host, false]);
+    }
   });
 });

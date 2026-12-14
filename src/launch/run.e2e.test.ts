@@ -21,6 +21,7 @@ import { writeConfig } from "../config/store";
 import type { FetchLike } from "../router/client";
 import { KEY, MANIFEST_PATH, ROUTER, routerResponse } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
+import { launchMcpConfigPath } from "./mcp-config";
 import { ROUTER_UNREACHABLE_MESSAGE } from "./preflight";
 import {
   type Child,
@@ -285,7 +286,7 @@ describe("run e2e: the happy path", () => {
       expect(record.argv.slice(2)).toEqual([
         "--settings",
         expect.stringMatching(/settings\.default\.[0-9a-f]{16}\.json$/),
-        `--mcp-config=${join(dir, "mcp.default.json")}`,
+        `--mcp-config=${launchMcpConfigPath(dir, "default", ROUTER)}`,
         "--model",
         "opus",
         "-p",
@@ -326,7 +327,7 @@ describe("run e2e: the happy path", () => {
         "agents",
         "--settings",
         expect.stringMatching(/settings\.default\.[0-9a-f]{16}\.json$/),
-        `--mcp-config=${join(dir, "mcp.default.json")}`,
+        `--mcp-config=${launchMcpConfigPath(dir, "default", ROUTER)}`,
         "--help",
       ]);
     },
@@ -349,7 +350,7 @@ describe("run e2e: the happy path", () => {
           : healthyFetch(url, init);
       expect(await drive(["-p", "hello"], { fetch })).toBe(7);
       const record = await readRecord();
-      const path = join(dir, "mcp.default.json");
+      const path = launchMcpConfigPath(dir, "default", ROUTER);
       expect(record.argv.slice(4)).toEqual([`--mcp-config=${path}`, "-p", "hello"]);
       expect(record.mcp).toEqual({
         path,

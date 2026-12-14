@@ -557,13 +557,14 @@ test("doctor reports the router's MCP list right after the router check, by name
         url.endsWith(MANIFEST_PATH)
           ? new Response(list, { status: 200 })
           : healthyRouter(url, init),
+      portInUse: async () => false,
     });
     expect(code).toBe(0);
     const lines = h.out.join("").split("\n");
     const tiers = lines.findIndex((line) => line.includes("every pinned tier is served"));
     expect(lines.slice(tiers + 1, tiers + 3)).toEqual([
       "[PASS] 2 MCP servers from the router: chat, tickets",
-      "[INFO] chat signs in through localhost:3118; that port must be free",
+      "[INFO] chat signs in through localhost:3118; that port is free",
     ]);
     expect(h.out.join("")).not.toContain("chat.invalid");
     assertNoKeyFragment(h.out.join("") + h.err.join(""), KEY);
@@ -588,6 +589,67 @@ test("doctor never FAILs over the MCP list", async () => {
     expect(h.out.join("")).toContain(
       "[WARN] the router's MCP server list could not be fetched (HTTP 500)",
     );
+  } finally {
+    rmSync(d.home, { recursive: true, force: true });
+  }
+});
+
+test("doctor warns when a pinned callback port is already taken, and still exits 0", async () => {
+  const d = drive();
+  try {
+    const fake = fakeClaudeProc();
+    const h = deps(d, { runProc: fake.runProc });
+    const list = JSON.stringify({
+      version: 1,
+      servers: { chat: { url: "https://chat.invalid/mcp", oauth: { callbackPort: 3118 } } },
+    });
+    const probed: number[] = [];
+    const code = await runDoctor([], {
+      ...h.deps,
+      fetch: async (url, init) =>
+        url.endsWith(MANIFEST_PATH)
+          ? new Response(list, { status: 200 })
+          : healthyRouter(url, init),
+      portInUse: async (port) => {
+        probed.push(port);
+        return true;
+      },
+    });
+    expect(code).toBe(0);
+    expect(probed).toEqual([3118]);
+    expect(h.out.join("")).toContain(
+      "[WARN] chat signs in through localhost:3118, and something on this machine is already listening there\n" +
+        "       fix: free port 3118 before you sign in to chat with /mcp\n",
+    );
+  } finally {
+    rmSync(d.home, { recursive: true, force: true });
+  }
+});
+
+test("a router that fails its health check is not asked for its MCP list: one timeout, not two", async () => {
+  const d = drive();
+  try {
+    const fake = fakeClaudeProc();
+    const h = deps(d, { runProc: fake.runProc });
+    const asked: string[] = [];
+    const code = await runDoctor([], {
+      ...h.deps,
+      fetch: async (url) => {
+        asked.push(new URL(url).pathname);
+        // What the client sees when the router black-holes the connection.
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+    });
+    expect(code).toBe(1);
+    expect(asked).toEqual(["/healthz"]);
+    const lines = h.out.join("").split("\n");
+    const health = lines.findIndex((line) => line.includes("failed the health check"));
+    expect(health).toBeGreaterThan(-1);
+    expect(lines[health + 2]).toBe(
+      "[INFO] MCP server list check skipped — the router failed its health check",
+    );
+    expect(h.out.join("")).not.toContain("could not be fetched");
+    assertNoKeyFragment(h.out.join("") + h.err.join(""), KEY);
   } finally {
     rmSync(d.home, { recursive: true, force: true });
   }

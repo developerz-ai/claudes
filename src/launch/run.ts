@@ -243,7 +243,7 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
     return fail(deps, 1, settingsWriteError(err, settingsPath));
   }
   const mcpLaunch =
-    mcp === undefined ? undefined : prepareMcpConfig(loaded.dir, profile, mcp, config.key);
+    mcp === undefined ? undefined : prepareMcpConfig(loaded.dir, profile, mcp, config);
   const argv = buildArgv(userArgs, settingsPath, launchClass, mcpLaunch?.path);
   if (!argv.ok) {
     return fail(deps, argv.exitCode, argv.message);

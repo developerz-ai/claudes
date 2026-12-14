@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { launchMcpConfigPath } from "./mcp-config";
 import {
   CLAUDE_INSTALL_HINT,
   CLAUDE_NOT_FOUND_MESSAGE,
   FORWARDED_SIGNALS,
   resolveExecutable,
 } from "./run";
-import { cleanup, fakeWiring, type Harness, harness } from "./run-harness";
+import { cleanup, fakeWiring, type Harness, harness, ROUTER } from "./run-harness";
 
 let h: Harness;
 
@@ -66,7 +67,7 @@ describe("run: claude resolution and exit codes", () => {
     expect(h.spawnCalls[0]?.argv).toEqual([
       "--settings",
       expect.stringMatching(/settings\.default\.[0-9a-f]{16}\.json$/),
-      `--mcp-config=${join(h.dir, "mcp.default.json")}`,
+      `--mcp-config=${launchMcpConfigPath(h.dir, "default", ROUTER)}`,
       "--model",
       "opus",
       "-p",

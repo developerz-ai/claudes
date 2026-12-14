@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
-  readdirSync,
   readFileSync,
   statSync,
   symlinkSync,
@@ -10,11 +9,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { configDir, profileFile } from "../config/paths";
+import { configDir, configFile, profileFile } from "../config/paths";
 import { ROUTER_KEY_PREFIX } from "../config/schema";
 import { writeConfig } from "../config/store";
 import type { FetchLike } from "../router/client";
 import { assertNoKeyFragment } from "../test-support/redact";
+import { launchMcpConfigPath } from "./mcp-config";
 import { ROUTER_UNREACHABLE_MESSAGE } from "./preflight";
 import {
   cleanup,
@@ -23,6 +23,7 @@ import {
   harness,
   KEY,
   MANIFEST_PATH,
+  ROUTER,
   type RouterRequest,
   routerWithManifest,
   sampleConfig,
@@ -31,7 +32,7 @@ import { CLAUDEAI_CONNECTORS_VAR } from "./settings";
 
 /**
  * The router's MCP server list on a routed launch: fetched alongside the
- * pre-flight with no credential, written as mcp.<profile>.json (0600 in the
+ * pre-flight with no credential, written as mcp.<profile>.<origin digest>.json (0600 in the
  * 0700 config dir) only when it changed, handed to Claude Code as ONE
  * `--mcp-config=<path>` element right after the settings pair, reused as the
  * last copy when the list cannot be had — and never the reason a launch
@@ -73,8 +74,8 @@ const RENDERED = `${JSON.stringify(
 
 const EMPTY = '{\n  "mcpServers": {}\n}\n';
 
-function mcpFile(profile = "default"): string {
-  return join(h.dir, `mcp.${profile}.json`);
+function mcpFile(profile = "default", baseUrl = ROUTER): string {
+  return launchMcpConfigPath(h.dir, profile, baseUrl);
 }
 
 function errText(): string {
@@ -372,6 +373,29 @@ describe("run: an unusable list falls back to the last copy", () => {
     }
   });
 
+  test("a profile re-pointed at another router never gets the previous router's copy", async () => {
+    await launch(["-p", "hi"], { body: LIST });
+    expect(readFileSync(mcpFile(), "utf8")).toBe(RENDERED);
+    // `claudes login --url` re-points the profile; the new router's list is down.
+    const other = "https://other-router.invalid";
+    writeConfig(configFile(h.dir), sampleConfig({ baseUrl: other }));
+    h.err.length = 0;
+    expect(await launch(["-p", "hi"], { status: 503 })).toBe(0);
+    expect(lastArgv().some((arg) => arg.startsWith("--mcp-config"))).toBe(false);
+    expect(errText()).toBe(
+      "note: the router's MCP server list could not be fetched (HTTP 503); this session starts without the router's MCP servers\n",
+    );
+    // The first router's copy stays, for a detached session that still reads it.
+    expect(readFileSync(mcpFile(), "utf8")).toBe(RENDERED);
+
+    // Once the new router answers, its own list lands in its own file.
+    h.err.length = 0;
+    expect(await launch(["-p", "hi"], { status: 404 })).toBe(0);
+    expect(lastArgv()[2]).toBe(`--mcp-config=${mcpFile("default", other)}`);
+    expect(readFileSync(mcpFile("default", other), "utf8")).toBe(EMPTY);
+    expect(errText()).toBe("");
+  });
+
   test("a symlinked last copy is never followed", async () => {
     const elsewhere = join(h.home, "elsewhere.json");
     writeFileSync(elsewhere, EMPTY, { mode: 0o600 });
@@ -407,12 +431,12 @@ describe("run: the list never changes how a launch ends", () => {
   });
 
   test("stranded MCP temp files are swept like the others", async () => {
-    const stale = join(h.dir, "mcp.default.json.tmp-abc-def-123");
+    const stale = `${mcpFile()}.tmp-abc-def-123`;
     writeFileSync(stale, "{}", { mode: 0o600 });
     const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
     utimesSync(stale, old, old);
     await launch(["-p", "hi"], { body: LIST });
-    expect(readdirSync(h.dir)).not.toContain("mcp.default.json.tmp-abc-def-123");
-    expect(readdirSync(h.dir)).toContain("mcp.default.json");
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(mcpFile())).toBe(true);
   });
 });

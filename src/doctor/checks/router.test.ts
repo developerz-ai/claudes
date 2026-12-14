@@ -56,10 +56,11 @@ function trappingProxy(): unknown {
 describe("checkRouter", () => {
   test("a healthy router passes health, key and tiers, and yields the model ids", async () => {
     const calls: StubCall[] = [];
-    const { results, modelIds } = await checkRouter({
+    const { results, modelIds, healthy } = await checkRouter({
       config: sampleConfig(),
       fetch: stubFetch({}, calls),
     });
+    expect(healthy).toBe(true);
     expect(modelIds).toEqual(IDS);
     expect(results.map((r) => r.status)).toEqual(["PASS", "PASS", "PASS"]);
     expect(results[0]?.title).toContain("https://router.example.test");
@@ -80,7 +81,11 @@ describe("checkRouter", () => {
     const dead: FetchLike = async () => {
       throw new TypeError("fetch failed");
     };
-    const { results, modelIds } = await checkRouter({ config: sampleConfig(), fetch: dead });
+    const { results, modelIds, healthy } = await checkRouter({
+      config: sampleConfig(),
+      fetch: dead,
+    });
+    expect(healthy).toBe(false);
     expect(modelIds).toBeUndefined();
     expect(results).toHaveLength(1);
     expect(results[0]?.status).toBe("FAIL");
@@ -89,12 +94,14 @@ describe("checkRouter", () => {
   });
 
   test("a rejected key FAILs with the re-login remedy", async () => {
-    const { results } = await checkRouter({
+    const { results, healthy } = await checkRouter({
       config: sampleConfig(),
       fetch: stubFetch({
         models: () => Promise.resolve(new Response("no", { status: 401 })),
       }),
     });
+    // The router answered its health check: only the key failed.
+    expect(healthy).toBe(true);
     expect(results[1]?.status).toBe("FAIL");
     expect(results[1]?.title).toContain("rejected the key (HTTP 401)");
     expect(results[1]?.fix).toContain("run `claudes login --profile default`");

@@ -114,13 +114,15 @@ describe("launch settings files", () => {
       const now = Date.now();
       const old = new Date(now - 25 * 60 * 60 * 1000);
       const stale = [
-        join(dir, "mcp.default.json.tmp-1a-2b-3c"),
-        join(dir, "mcp.work.json.tmp-1a-2b-3c"),
+        join(dir, "mcp.default.0123456789abcdef.json.tmp-1a-2b-3c"),
+        join(dir, "mcp.work.fedcba9876543210.json.tmp-1a-2b-3c"),
       ];
       const preserved = [
-        join(dir, "mcp.default.json"),
-        join(dir, "mcp.work.json"),
-        join(dir, "mcp.Bad.json.tmp-1a"),
+        join(dir, "mcp.default.0123456789abcdef.json"),
+        join(dir, "mcp.work.fedcba9876543210.json"),
+        join(dir, "mcp.Bad.0123456789abcdef.json.tmp-1a"),
+        join(dir, "mcp.work.json.tmp-1a"),
+        join(dir, "mcp.work.0123.json.tmp-1a"),
         join(dir, "mcp.json.tmp-1a"),
       ];
       for (const file of [...stale, ...preserved]) {
@@ -133,16 +135,22 @@ describe("launch settings files", () => {
     });
   });
 
-  test("removing a profile's generated files takes its MCP config, and only its own", () => {
+  test("removing a profile's generated files takes its MCP configs, and only its own", () => {
     withDir((dir) => {
       const work = launchSettingsPath(dir, "work", "{}\n", KEY);
       const kept = [
         launchSettingsPath(dir, "home", "{}\n", KEY),
-        join(dir, "mcp.home.json"),
-        join(dir, "mcp.work-2.json"),
+        join(dir, "mcp.home.0123456789abcdef.json"),
+        join(dir, "mcp.work-2.0123456789abcdef.json"),
         join(dir, "config.work.json"),
       ];
-      const removed = [work, join(dir, "mcp.work.json")];
+      // One MCP config per router the profile was used with, and a stranded temp.
+      const removed = [
+        work,
+        join(dir, "mcp.work.0123456789abcdef.json"),
+        join(dir, "mcp.work.fedcba9876543210.json"),
+        join(dir, "mcp.work.0123456789abcdef.json.tmp-1a"),
+      ];
       for (const file of [...kept, ...removed]) writeFileSync(file, "{}\n");
       removeProfileSettings(dir, "work");
       expect(kept.every(existsSync)).toBe(true);

@@ -40,9 +40,9 @@ describe("configFile", () => {
 });
 
 describe("mcpConfigFile", () => {
-  test("names the MCP config by profile", () => {
-    expect(mcpConfigFile("/home/u/.config/claudes", "work")).toBe(
-      "/home/u/.config/claudes/mcp.work.json",
+  test("names the MCP config by profile and router digest", () => {
+    expect(mcpConfigFile("/home/u/.config/claudes", "work", "0123456789abcdef")).toBe(
+      "/home/u/.config/claudes/mcp.work.0123456789abcdef.json",
     );
   });
 });

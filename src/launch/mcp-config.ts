@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type Env, mcpConfigFile } from "../config/paths";
 import { privateFileMatches, readPrivateFile, writePrivateFile } from "../config/private-file";
 import type { Config } from "../config/schema";
@@ -14,10 +15,10 @@ import {
 /**
  * The router's MCP server list on a routed launch: fetched (no credential),
  * validated, written as Claude Code's MCP config next to the generated
- * settings — `mcp.<profile>.json`, 0600 in the 0700 config directory — and
- * handed to Claude Code. The file doubles as the last good copy: when the list
- * cannot be fetched, or is refused, a copy that still passes every check is
- * reused. Nothing here ever stops a launch or changes its exit code.
+ * settings — `mcp.<profile>.<origin digest>.json`, 0600 in the 0700 config
+ * directory — and handed to Claude Code. The file doubles as the last good
+ * copy: when the list cannot be fetched, or is refused, the copy the same
+ * router published is reused if it still passes every check. Nothing here ever stops a launch or changes its exit code.
  */
 
 /** `CLAUDES_MCP` set to one of these (any case) turns the router's MCP list off. */
@@ -86,18 +87,36 @@ export interface McpLaunch {
 }
 
 /**
+ * Where a launch of `profile` against the router at `baseUrl` keeps its MCP
+ * config: `mcp.<profile>.<digest>.json`, the digest naming the router's
+ * origin. A profile re-pointed at another router (`claudes login --url`)
+ * therefore never falls back to the previous router's list, and the previous
+ * file stays where a detached session of that router may still read it.
+ */
+export function launchMcpConfigPath(dir: string, profile: string, baseUrl: string): string {
+  const digest = createHash("sha256")
+    .update("claudes mcp filename\0")
+    .update(baseUrl)
+    .digest("hex")
+    .slice(0, 16);
+  return mcpConfigFile(dir, profile, digest);
+}
+
+/**
  * Turns the outcome into the file Claude Code reads. A list (an empty one for
  * a router that publishes none) is written only when it differs from what is
- * already there; an unusable list falls back to the last copy when that copy
- * still passes the private-file checks and the allow-list, else to no file.
+ * already there; an unusable list falls back to the last copy this router
+ * published, when that copy still passes the private-file checks and the
+ * allow-list, else to no file.
  */
 export function prepareMcpConfig(
   dir: string,
   profile: string,
   outcome: RouterMcp,
-  key: string,
+  config: Pick<Config, "baseUrl" | "key">,
 ): McpLaunch {
-  const path = mcpConfigFile(dir, profile);
+  const { key } = config;
+  const path = launchMcpConfigPath(dir, profile, config.baseUrl);
   if (outcome.kind === "unavailable" || outcome.kind === "invalid") {
     return lastCopy(path, key, [], unusableListReason(outcome));
   }

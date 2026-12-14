@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KEY, MANIFEST_PATH, ROUTER } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
-import { mcpEnabled, prepareMcpConfig, routerMcp, skippedNote } from "./mcp-config";
+import {
+  launchMcpConfigPath,
+  mcpEnabled,
+  prepareMcpConfig,
+  routerMcp,
+  skippedNote,
+} from "./mcp-config";
 
 let root: string;
 let dir: string;
@@ -86,9 +92,9 @@ describe("prepareMcpConfig", () => {
         servers: [{ name: "a", type: "http", url: "https://a.example" }],
         skipped: [{ server: "b", reason: "it has no url" }],
       },
-      KEY,
+      CONFIG,
     );
-    const path = join(dir, "mcp.default.json");
+    const path = launchMcpConfigPath(dir, "default", ROUTER);
     expect(launch).toEqual({
       path,
       notes: ["the router's MCP server b was skipped: it has no url"],
@@ -104,8 +110,8 @@ describe("prepareMcpConfig", () => {
 
   test("a file that cannot be written falls back without throwing", () => {
     // A directory where the file belongs: the rename over it fails.
-    mkdirSync(join(dir, "mcp.default.json"));
-    const launch = prepareMcpConfig(dir, "default", { kind: "none" }, KEY);
+    mkdirSync(launchMcpConfigPath(dir, "default", ROUTER));
+    const launch = prepareMcpConfig(dir, "default", { kind: "none" }, CONFIG);
     expect(launch.path).toBeUndefined();
     expect(launch.notes).toHaveLength(1);
     expect(launch.notes[0]).toMatch(
@@ -114,18 +120,56 @@ describe("prepareMcpConfig", () => {
   });
 
   test("a group-readable config directory disqualifies the last copy", () => {
-    prepareMcpConfig(dir, "default", { kind: "none" }, KEY);
+    prepareMcpConfig(dir, "default", { kind: "none" }, CONFIG);
     chmodSync(dir, 0o750);
     const launch = prepareMcpConfig(
       dir,
       "default",
       { kind: "unavailable", reason: "HTTP 500" },
-      KEY,
+      CONFIG,
     );
     expect(launch.path).toBeUndefined();
     chmodSync(dir, 0o700);
     expect(
-      prepareMcpConfig(dir, "default", { kind: "unavailable", reason: "HTTP 500" }, KEY).path,
-    ).toBe(join(dir, "mcp.default.json"));
+      prepareMcpConfig(dir, "default", { kind: "unavailable", reason: "HTTP 500" }, CONFIG).path,
+    ).toBe(launchMcpConfigPath(dir, "default", ROUTER));
+  });
+
+  test("a profile re-pointed at another router never falls back to the previous router's copy", () => {
+    const servers = [{ name: "a", type: "http" as const, url: "https://a.example" }];
+    const first = prepareMcpConfig(
+      dir,
+      "default",
+      { kind: "servers", servers, skipped: [] },
+      CONFIG,
+    );
+    const other = { ...CONFIG, baseUrl: "https://other-router.invalid" };
+    const launch = prepareMcpConfig(
+      dir,
+      "default",
+      { kind: "unavailable", reason: "HTTP 503" },
+      other,
+    );
+    expect(launch).toEqual({
+      notes: [
+        "the router's MCP server list could not be fetched (HTTP 503); this session starts without the router's MCP servers",
+      ],
+    });
+    // The first router's copy is left where its detached sessions read it.
+    expect(first.path).toBeDefined();
+    expect(readFileSync(first.path ?? "", "utf8")).toContain('"a"');
+  });
+});
+
+describe("launchMcpConfigPath", () => {
+  test("one stable name per profile and router origin", () => {
+    const path = launchMcpConfigPath(dir, "work", ROUTER);
+    expect(path.startsWith(`${dir}/`)).toBe(true);
+    expect(path.slice(dir.length + 1)).toMatch(/^mcp\.work\.[0-9a-f]{16}\.json$/);
+    expect(launchMcpConfigPath(dir, "work", ROUTER)).toBe(path);
+    expect(launchMcpConfigPath(dir, "work", "https://other-router.invalid")).not.toBe(path);
+    expect(launchMcpConfigPath(dir, "home", ROUTER)).not.toBe(path);
+    // The origin is never spelled out in the name.
+    expect(path).not.toContain(new URL(ROUTER).hostname);
   });
 });

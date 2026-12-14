@@ -1,22 +1,23 @@
 import { createHmac } from "node:crypto";
 import { lstatSync, readdirSync, unlinkSync } from "node:fs";
-import { basename } from "node:path";
 import { ConfigError } from "../config/errors";
-import { mcpConfigFile, settingsFile } from "../config/paths";
+import { settingsFile } from "../config/paths";
 import { privateFileMatches, writePrivateFile } from "../config/private-file";
 import { errorName } from "../router/errors";
 
 const TEMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const GENERATED_NAME = /^settings\.([a-z0-9][a-z0-9-]{0,31})\.[0-9a-f]{16}\.json(?:\.tmp-.+)?$/;
+/** The generated MCP configs, one per profile and router origin (and their temp siblings). */
+const MCP_NAME = /^mcp\.([a-z0-9][a-z0-9-]{0,31})\.[0-9a-f]{16}\.json(?:\.tmp-.+)?$/;
 /**
  * writePrivateFile's `<path>.tmp-…` siblings: generated settings (per-pid and
- * per-digest), the generated MCP config per profile, the config files
+ * per-digest), the generated MCP configs (per profile and origin), the config files
  * (default and named profiles) and the active profile marker. A crash
  * between the temp write and the rename strands one; the config ones hold
  * the router key.
  */
 const TEMP_NAME =
-  /^(?:(?:settings\.[1-9]\d*|settings\.[a-z0-9][a-z0-9-]{0,31}\.[0-9a-f]{16}|mcp\.[a-z0-9][a-z0-9-]{0,31}|config(?:\.[a-z0-9][a-z0-9-]{0,31})?)\.json|active-profile)\.tmp-.+$/;
+  /^(?:(?:settings\.[1-9]\d*|settings\.[a-z0-9][a-z0-9-]{0,31}\.[0-9a-f]{16}|mcp\.[a-z0-9][a-z0-9-]{0,31}\.[0-9a-f]{16}|config(?:\.[a-z0-9][a-z0-9-]{0,31})?)\.json|active-profile)\.tmp-.+$/;
 
 export function launchSettingsPath(
   dir: string,
@@ -79,15 +80,16 @@ export function sweepStaleLaunchSettings(dir: string, now = Date.now()): void {
 }
 
 /**
- * Removes a profile's generated files: its settings files and its MCP config,
- * so a later profile of the same name never starts from another router's list.
+ * Removes a profile's generated files: its settings files and its MCP configs
+ * (one per router it was used with).
  * Called only inside the profile mutation lock and a verified private directory.
  */
 export function removeProfileSettings(dir: string, profile: string): void {
   const uid = process.getuid?.();
-  const mcpName = basename(mcpConfigFile(dir, profile));
   for (const name of readdirSync(dir)) {
-    if (GENERATED_NAME.exec(name)?.[1] !== profile && name !== mcpName) continue;
+    if (GENERATED_NAME.exec(name)?.[1] !== profile && MCP_NAME.exec(name)?.[1] !== profile) {
+      continue;
+    }
     const path = `${dir}/${name}`;
     try {
       const stat = lstatSync(path);
