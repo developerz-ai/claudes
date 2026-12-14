@@ -93,6 +93,23 @@ test("session model preserves valid choices and pins opus only over an unserved 
   ).toBe("provider/custom");
 });
 
+test("a custom model starts at its provider's own default effort, a Claude model at Claude Code's", () => {
+  const config = sampleConfig({ pins: {} });
+  const served = resolveCatalog(config, [
+    { id: "unreleased-model-9", defaultEffort: "low" },
+    { id: "no-default" },
+    { id: "claude-opus-5-5", defaultEffort: "low" },
+  ]);
+  const env = { HOME: "/missing" };
+  expect(modelDefaults(config, served, env, [], "/missing")).toEqual({
+    "unreleased-model-9": { effortLevel: "low" },
+    "no-default": { effortLevel: "medium" },
+  });
+  expect(
+    modelDefaults(config, served, { ...env, CLAUDE_CODE_EFFORT_LEVEL: "max" }, [], "/missing"),
+  ).toEqual({});
+});
+
 test("every sized model carries its own auto-compact window, so it follows /model", () => {
   const dir = mkdtempSync(join(tmpdir(), "claudes-windows-"));
   const env = { CLAUDE_CONFIG_DIR: join(dir, "user"), HOME: "/missing" };

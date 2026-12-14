@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "n
 import { join } from "node:path";
 import type { Env } from "../config/paths";
 import type { Config } from "../config/schema";
+import type { EffortLevel } from "../router/client";
 import { type ModelFamily, parseTierId } from "../tiers";
 import { optionValue } from "./argv";
 import { type Catalog, contextWindow } from "./catalog";
@@ -131,7 +132,7 @@ function record(value: unknown): Record<string, unknown> {
 export const MIN_AUTO_COMPACT_WINDOW = 100_000;
 
 export interface ModelDefault {
-  readonly effortLevel?: "medium";
+  readonly effortLevel?: EffortLevel;
   readonly autoCompactWindow?: number;
 }
 
@@ -143,8 +144,8 @@ export interface ModelDefault {
  * one: Claude Code compacts against it and never past its own limit for the
  * model, so the router's figure is a ceiling, never a claim. A model the
  * router sizes at nothing gets no entry and keeps Claude Code's own default.
- * `effortLevel` is medium for custom ids — a fallback, not a claim about a
- * provider's recommended effort.
+ * `effortLevel` is, for custom ids, the default the provider publishes through
+ * the router; medium is only the fallback when there is none.
  *
  * Generated settings outrank the ordinary settings files, so a choice saved
  * there (`/autocompact` and `/effort` save per model) switches the matching
@@ -182,7 +183,7 @@ export function modelDefaults(
         windows && !saved(id, "autoCompactWindow") ? contextWindow(catalog, id) : undefined;
       const entry: ModelDefault = {
         ...(effort && parseTierId(id) === undefined && !saved(id, "effortLevel")
-          ? { effortLevel: "medium" }
+          ? { effortLevel: catalog.entries.get(id)?.defaultEffort ?? "medium" }
           : {}),
         ...(window === undefined
           ? {}

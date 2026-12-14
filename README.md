@@ -276,8 +276,9 @@ Claude model, assumes at most 1M for any other, and ignores a window under
 
 ### Effort defaults
 
-For custom (non-Claude) IDs in the router catalog or stored tier snapshot,
-claudes supplies a per-model `medium` effort default in its generated settings.
+For custom (non-Claude) IDs, claudes supplies a per-model effort default in its
+generated settings: the one the provider publishes, when the router's catalog
+carries it (`reasoning.default`), and `medium` otherwise.
 This also supplies a default when a subagent uses that model; an explicit
 subagent effort still wins. Native Claude models keep Claude Code's defaults.
 Your shell's `CLAUDE_CODE_EFFORT_LEVEL`, session choices, launch effort,
@@ -287,11 +288,10 @@ Uninspectable existing settings are preserved conservatively rather than overrid
 Use `/effort` to change the session level; `CLAUDE_CODE_EFFORT_LEVEL=auto`
 asks Claude Code to send no effort (subject to its effort caps).
 
-`medium` is a fallback, **not a provider recommendation or a fixed thinking-token
-budget**. The router catalog consumed here does not currently expose effort
-recommendations, prices or intelligence rankings. claudes does not contact
-OpenRouter separately or guess those properties from names such as “Flash”.
-The router remains responsible for translating supported reasoning controls.
+The `medium` fallback is **not a provider recommendation or a fixed
+thinking-token budget**. claudes does not contact providers itself or guess a
+model's properties from names such as “Flash”. The router remains responsible
+for translating supported reasoning controls.
 
 ### Many models and project agents
 
