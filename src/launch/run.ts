@@ -10,6 +10,7 @@ import { errorName } from "../router/errors";
 import { buildArgv, hasRouterKey, refusedKey } from "./argv";
 import { resolveCatalog } from "./catalog";
 import { buildChildEnv } from "./env";
+import { mcpEnabled, prepareMcpConfig, type RouterMcp, routerMcp } from "./mcp-config";
 import {
   PREFLIGHT_TIMEOUT_NOTE_MESSAGE,
   PROXY_NOTE_MESSAGE,
@@ -40,7 +41,7 @@ import {
   writeLaunchSettings,
 } from "./settings-file";
 
-import { classify, offRouterOption, restrictedSession } from "./subcommands";
+import { classify, offRouterOption, restrictedSession, takesMcpConfig } from "./subcommands";
 
 export const CLAUDE_NOT_FOUND_MESSAGE = "claude not found on PATH";
 export const CLAUDE_INSTALL_HINT =
@@ -87,13 +88,16 @@ export interface RunDeps {
  * child argv (or refuse), refuse an env that would reroute the session or
  * print the key, sweep stale temporary files (before any
  * network probe, so it also runs when the router is down), pre-flight the
- * router, write this launch's settings atomically at 0600 in the 0700 config
- * dir under a per-launch name, then spawn `claude` with the stripped env,
+ * router — fetching the router's MCP server list alongside, unless
+ * `CLAUDES_MCP` turns it off — write this launch's settings atomically at 0600
+ * in the 0700 config dir under a per-launch name, write the MCP config next to
+ * it (or reuse its last copy), then spawn `claude` with the stripped env,
  * inherited stdio, forwarded signals, and the child's exit code (or 128+n for
  * a signal death) as the answer. The settings file is left in place when this
  * launcher exits — Claude Code hands its --settings path to processes it
  * starts later (/restart, --tmux, background agents), which may read it after
- * this process is gone.
+ * this process is gone. The MCP list never stops a launch: whatever becomes
+ * of it, the exit code is the same one the launch would have had without it.
  * Never prints or passes the key.
  */
 export async function run(userArgs: readonly string[], deps: RunDeps): Promise<number> {
@@ -116,9 +120,11 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
   if (!loaded.ok) {
     return fail(deps, loaded.exitCode, loaded.message);
   }
-  const argv = buildArgv(userArgs, "", launchClass);
-  if (!argv.ok) {
-    return fail(deps, argv.exitCode, argv.message);
+  // Validated now, before any network probe; rebuilt with the final paths
+  // once they are known (buildArgv is pure, so the second build agrees).
+  const checkedArgv = buildArgv(userArgs, "", launchClass);
+  if (!checkedArgv.ok) {
+    return fail(deps, checkedArgv.exitCode, checkedArgv.message);
   }
 
   // A CLAUDE_CODE_USE_ toggle that is neither a known provider switch (those
@@ -156,9 +162,19 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
   // launch never reaches its own write.
   sweepStaleLaunchSettings(loaded.dir);
 
+  // The router's MCP list is fetched alongside the pre-flight, on the same
+  // budget, and only for a launch that will hand it to Claude Code. It never
+  // rejects, so a pre-flight failure below is reported exactly as before.
+  const timeoutMs = preflightTimeoutMs(deps.env);
   let probe: Awaited<ReturnType<typeof preflightCatalog>>;
+  let mcp: RouterMcp | undefined;
   try {
-    probe = await preflightCatalog(loaded.config, deps.fetch, preflightTimeoutMs(deps.env));
+    [probe, mcp] = await Promise.all([
+      preflightCatalog(loaded.config, deps.fetch, timeoutMs),
+      mcpEnabled(deps.env) && takesMcpConfig(userArgs)
+        ? routerMcp(loaded.config, deps.fetch, timeoutMs)
+        : undefined,
+    ]);
   } catch (err) {
     const routerError = err instanceof RouterError ? err : undefined;
     if (routerError?.invalidVersion === true) {
@@ -221,19 +237,24 @@ export async function run(userArgs: readonly string[], deps: RunDeps): Promise<n
     return fail(deps, 78, "generated settings contain router key material");
   }
   const settingsPath = launchSettingsPath(loaded.dir, profile, payload, config.key);
-  argv.argv[launchClass === "dispatch" ? 2 : 1] = settingsPath;
   try {
     writeLaunchSettings(settingsPath, payload);
   } catch (err) {
     return fail(deps, 1, settingsWriteError(err, settingsPath));
   }
+  const mcpLaunch =
+    mcp === undefined ? undefined : prepareMcpConfig(loaded.dir, profile, mcp, config.key);
+  const argv = buildArgv(userArgs, settingsPath, launchClass, mcpLaunch?.path);
+  if (!argv.ok) {
+    return fail(deps, argv.exitCode, argv.message);
+  }
 
-  for (const note of [...catalog.notes, ...model.notes]) {
+  for (const note of [...catalog.notes, ...model.notes, ...(mcpLaunch?.notes ?? [])]) {
     deps.stderr(`note: ${note}\n`);
   }
 
-  // The settings file stays on disk after this launcher exits (see above), so
-  // there is no cleanup on any exit path from here on.
+  // The settings and MCP files stay on disk after this launcher exits (see
+  // above), so there is no cleanup on any exit path from here on.
   return await execClaude(claudePath, argv.argv, { ...deps, key: config.key });
 }
 

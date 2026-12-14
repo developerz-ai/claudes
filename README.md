@@ -334,11 +334,111 @@ required. IDs must still be served by the router and permitted by Claude Code.
 See [subagent models](https://code.claude.com/docs/en/sub-agents#choose-a-model)
 and [effort precedence](https://code.claude.com/docs/en/model-config#adjust-effort-level).
 
+## MCP servers
+
+A router can publish the MCP servers its users get, and `claudes` loads them;
+it hardcodes none. Each routed session, and `claudes agents`, fetches
+`/.well-known/claudes/mcp.json` from the router's own address, alongside the
+pre-launch check and on the same budget (`CLAUDES_PREFLIGHT_TIMEOUT_MS`). The
+key never travels with that request. The servers it accepts are written to
+`~/.config/claudes/mcp.<profile>.json` (0600, in the 0700 config directory)
+and handed to Claude Code for that session only: nothing is added to Claude
+Code's own MCP configuration. `claudes remote-control` and Claude Code's
+management commands (`claudes mcp …`, `claudes plugin …`) do not get the list.
+
+- **First use.** A server that needs a sign-in shows up as needing
+  authentication. Run `/mcp` in the session and pick it, or just ask Claude to
+  use it: Claude Code gives Claude an authenticate tool for every server that
+  still needs a sign-in, and Claude hands you the link. A non-interactive
+  session cannot sign in; do it once in an interactive one.
+- **Tokens are Claude Code's own.** It keeps them where plain `claude` does —
+  `~/.claude/.credentials.json`, or the macOS Keychain — so a sign-in survives
+  relaunches. A server you already signed in to with plain `claude`, under the
+  same name and URL, needs no new sign-in.
+- **`claudes mcp list` does not show them.** That is Claude Code's own command,
+  and it only sees the servers in its own configuration. Use `/mcp` inside a
+  session.
+- **A pinned callback port must be free.** A server whose entry pins
+  `oauth.callbackPort` signs in through that localhost port, so nothing else
+  may hold it while you sign in. `claudes doctor` names the server and the port.
+- **The router's entry wins a name clash.** A server of the same name in your
+  own Claude Code configuration (user, project or local) is replaced by the
+  router's for these sessions. Your other servers, and an MCP config file you
+  hand Claude Code yourself, still load alongside: claudes never makes the
+  router's list the only one.
+- **The claude.ai connectors stay off.** They run on a claude.ai login and
+  cannot work on router credentials; the generated settings pin
+  `ENABLE_CLAUDEAI_MCP_SERVERS` to `false`.
+- **Opting out.** `CLAUDES_MCP=0` (or `off`, `false`, `no`) skips the whole
+  thing: no fetch, no file, nothing handed to Claude Code.
+
+The list never stops a session or changes its exit code:
+
+| The router's answer                        | What the session gets                                                                                                 |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| a list claudes accepts                     | that list; the file is rewritten only when the list changed, with a note for each server skipped                      |
+| 404                                        | an empty list; the file is kept, so a detached session (`/restart`, a background agent) that re-reads it still starts |
+| another status, a timeout, a network error | the last copy, when it still passes every check, with a note; otherwise no list, with a note                          |
+| a list claudes refuses                     | the same as above                                                                                                     |
+
+```text
+note: the router's MCP server list could not be fetched (timed out); using the last copy
+```
+
+### Publishing a list (router operators)
+
+Serve a static JSON file at `/.well-known/claudes/mcp.json` on the router's
+origin. It is fetched without credentials, so it must not hold any secret:
+
+```json
+{
+  "version": 1,
+  "servers": {
+    "tickets": { "url": "https://mcp.tickets.example/mcp" },
+    "chat": {
+      "type": "http",
+      "url": "https://mcp.chat.example/mcp",
+      "oauth": { "clientId": "1234.5678", "callbackPort": 3118 }
+    },
+    "wiki": { "type": "sse", "url": "https://wiki.example/sse" }
+  }
+}
+```
+
+- `version` must be `1`, or the whole list is refused. Unknown top-level keys
+  are ignored.
+- A name is lowercase letters, digits and hyphens, starts with a letter and
+  has at most 32 characters. At most 32 servers, and at most 64 KiB in all.
+- `type` is `http` (the default) or `sse`. `url` is `https://`, or `http://`
+  for 127.0.0.1, localhost or [::1] only, with no credentials and no fragment,
+  at most 2048 characters, and is used exactly as written.
+- `oauth` may hold only Claude Code's own sign-in settings: `clientId`,
+  `callbackPort` (1024 to 65535), `scopes` (one space-separated string) and
+  `authServerMetadataUrl` (`https://` only). A server that supports dynamic
+  client registration or client metadata documents needs none of them; one
+  that needs a pre-registered public client gets its `clientId`, and usually a
+  fixed `callbackPort`. A client secret cannot be delivered this way.
+- No `command`, `args`, `env`, `cwd`, `headers` or `headersHelper`. A local
+  (stdio) server would run a program of the router operator's choosing on
+  every user's machine, and static headers turn off Claude Code's sign-in.
+- No `$` anywhere. Claude Code expands `${VAR}` inside a server's URL, so a
+  list could otherwise send a user's environment to a remote host.
+- A list carrying anything shaped like a router key is refused whole.
+- A server that breaks a rule is skipped, with a note naming it (or its
+  position, when the name is the problem) that never repeats the value; the
+  rest still load.
+- Keep each server's name and URL stable. Claude Code files a sign-in under the
+  server's name, type, URL and headers, so changing one asks every user to
+  sign in again.
+- 404 means "no list". Any other failure leaves users on their last good copy,
+  so an outage does not take their servers away.
+
 ## What it does and doesn't do
 
 - It never writes `~/.claude`. Everything `claudes` writes lives under
   `~/.config/claudes` (`$XDG_CONFIG_HOME/claudes`): the config, small
-  settings files addressed by profile and content (see "Network, proxies and certificates"), and
+  settings files addressed by profile and content (see "Network, proxies and certificates"),
+  the router's MCP server list per profile (see "MCP servers"), and
   the throwaway directory `claudes doctor`'s wiring probe works in (see
   "`claudes doctor`"). Claude Code itself does write there, as it does under
   plain `claude`: its `/model` command saves the chosen model to
@@ -490,6 +590,7 @@ indented `fix:` line.
 | runtime              | Not native Windows; Node 22 or newer runs `claudes`; `claude` is on `PATH` and reports a version at or above the tested minimum (2.1.325)                                                                                                                     | FAIL: on Windows use WSL; otherwise install or update Node or Claude Code as the fix line says                                                                                                                     |
 | config               | The config exists, is 0600 in a 0700 directory, is owned by you and parses; shows the key as `mar_live_…` and the three pinned tiers                                                                                                                          | FAIL: the fix line carries the loader's own remedy — usually re-run `claudes login`                                                                                                                                |
 | router               | The router answers `/healthz` with a version, your key lists `/v1/models`, and every pinned tier is served                                                                                                                                                    | FAIL: check the router is running and reachable; if it rejected the key (HTTP 401/403), re-run `claudes login`. WARN (a pinned tier is not served): re-run `claudes login`                                         |
+| mcp                  | The router's MCP server list (see "MCP servers"), fetched and checked as a launch would: the names of the servers it publishes, any server claudes skips, and the localhost port a server signs in through. Names only, never a URL.                          | Never FAIL. WARN: the list could not be fetched or was refused, or a server was skipped. INFO: the router publishes no list, or `CLAUDES_MCP` turns it off.                                                        |
 | conflicts            | Shell credentials, user settings under `CLAUDE_CONFIG_DIR` (a relative one resolved against the working directory, as Claude Code does) or `~/.claude`, project settings, and system-managed settings and drop-ins.                                           | WARN for local settings conflicts. FAIL for managed settings conflicts or unreadable managed settings.                                                                                                             |
 | launch environment   | Checks the provider and host-auth environment switches that the launcher refuses.                                                                                                                                                                             | FAIL names the variable. The wiring probe is skipped.                                                                                                                                                              |
 | wiring               | The zero-quota probe runs Claude Code with a scratch config and a local stub. It checks that the only credential is the profile key and that the request uses the resolved launch model.                                                                      | FAIL for a missing or competing credential or a model mismatch. Skipped when the launcher refuses the environment.                                                                                                 |
@@ -497,7 +598,8 @@ indented `fix:` line.
 | effective-model      | The launch model selected from the profile and saved settings, any configured subagent model, and the configured context window and its source.                                                                                                               | WARN when the live catalog omits the configured subagent model.                                                                                                                                                    |
 
 Without `--live`, doctor costs no router quota: it only asks the router for
-its health and model list, and the wiring probe talks to the local stub.
+its health, its model list and its MCP server list, and the wiring probe
+talks to the local stub.
 
 The wiring probe is the one check that needs the real key on disk: the
 generated settings point Claude Code at the local recording stub, and the
@@ -603,6 +705,8 @@ and it is never taken from the environment or from the command line.
 | `CLAUDES_GENERATED_WINDOWS`              | Internal marker naming windows supplied by an outer launch.                                                                                                                                                                                          | Set by the launcher for nested sessions.                                                                                                                                                                                                                                             |
 | `CLAUDES_PROFILE`                        | Selects a router profile for login, doctor and routed launches.                                                                                                                                                                                      | Unset uses the active profile. An explicitly empty value is invalid.                                                                                                                                                                                                                 |
 | `CLAUDES_PREFLIGHT_TIMEOUT_MS`           | How long the router's pre-launch check waits, in milliseconds.                                                                                                                                                                                       | 1500. Any value that is not an integer from 1 to 2147483647 is ignored.                                                                                                                                                                                                              |
+| `CLAUDES_MCP`                            | Turns the router's MCP server list off for routed launches and `claudes doctor` (see "MCP servers").                                                                                                                                                 | On by default. `0`, `off`, `false` or `no`, in any case, turns it off: no fetch, no file, nothing handed to Claude Code. Any other value leaves it on.                                                                                                                               |
+| `ENABLE_CLAUDEAI_MCP_SERVERS`            | Claude Code's switch for the claude.ai connectors, which need a claude.ai login and cannot run on router credentials.                                                                                                                                | Pinned to `false` in the generated settings; a value in your shell or in a settings file does not turn them back on.                                                                                                                                                                 |
 | `BUN_CONFIG_VERBOSE_FETCH`               | Bun's verbose request logging, which prints every request header; the generated settings pin it to `""`.                                                                                                                                             | Unset. A truthy value in your shell refuses the session (exit 64): the router key would be printed.                                                                                                                                                                                  |
 | `ANTHROPIC_BASE_URL`                     | The endpoint the session talks to; the generated settings pin it to the configured router.                                                                                                                                                           | Unset. A value that is not the configured router's origin makes `claudes key` refuse (exit 64): the key would be served to another endpoint.                                                                                                                                         |
 | `HTTP_PROXY`, `http_proxy`               | The proxy for HTTP requests; pinned to your shell's own value in the generated settings.                                                                                                                                                             | Unset, then pinned to an empty string. The pair is pinned as a pair: set one spelling and both get it, set both and each keeps its own value.                                                                                                                                        |
@@ -858,7 +962,10 @@ is anything else. A `/v1/models` or `/v1/messages` request that does not
 carry the drill key is refused with a 401, so the drill cannot record a
 successful session on the wrong key: a session line reading
 `credential=match` is what proves the router key travelled. The credential
-itself is never printed.
+itself is never printed. The session also logs
+`GET /.well-known/claudes/mcp.json credential=none`: that is the MCP server
+list (see "MCP servers"), which the stack answers with a 404, so the session
+starts with an empty list.
 
 Then run the same seven steps, with two changes: install the tarball this
 repository builds instead of the published package, and log in against the

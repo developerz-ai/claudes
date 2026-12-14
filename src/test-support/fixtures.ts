@@ -16,7 +16,14 @@ export type RouterResponseOptions = {
   modelsBody?: string;
   healthResponse?: Response;
   modelsResponse?: Response;
+  /** The MCP server list's status; defaults to 404, a router that publishes none. */
+  manifestStatus?: number;
+  manifestBody?: string;
+  manifestResponse?: Response;
 };
+
+/** The path a router publishes its MCP server list at (src/router/manifest.ts). */
+export const MANIFEST_PATH = "/.well-known/claudes/mcp.json";
 
 /** Fresh defaults; supplied Responses pass through untouched, including their streams. */
 export function routerResponse(url: string, options: RouterResponseOptions = {}): Response {
@@ -42,6 +49,13 @@ export function routerResponse(url: string, options: RouterResponseOptions = {})
             }),
           { status: options.modelsStatus ?? 200 },
         )
+      );
+    case MANIFEST_PATH:
+      return (
+        options.manifestResponse ??
+        new Response(options.manifestBody ?? JSON.stringify({ error: "not found" }), {
+          status: options.manifestStatus ?? 404,
+        })
       );
     default:
       throw new Error("unexpected router fixture endpoint");

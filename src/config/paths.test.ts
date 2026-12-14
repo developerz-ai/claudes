@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { configDir, configFile, settingsFile } from "./paths";
+import { configDir, configFile, mcpConfigFile, settingsFile } from "./paths";
 
 describe("configDir", () => {
   test("uses XDG_CONFIG_HOME when it is absolute", () => {
@@ -36,6 +36,14 @@ describe("configDir", () => {
 describe("configFile", () => {
   test("names the config file inside the config dir", () => {
     expect(configFile("/home/u/.config/claudes")).toBe("/home/u/.config/claudes/config.json");
+  });
+});
+
+describe("mcpConfigFile", () => {
+  test("names the MCP config by profile", () => {
+    expect(mcpConfigFile("/home/u/.config/claudes", "work")).toBe(
+      "/home/u/.config/claudes/mcp.work.json",
+    );
   });
 });
 

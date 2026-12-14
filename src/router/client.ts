@@ -196,7 +196,13 @@ export async function models(
   return [...entries.values()];
 }
 
-async function request(
+/**
+ * One GET with the client's hardening: `redirect: "error"`, the timeout
+ * signal, and a failure classified by shape (a RouterError naming the
+ * endpoint), never by the underlying message. Exported for the MCP list's
+ * fetch (src/router/manifest.ts), which sends no credential through it.
+ */
+export async function request(
   endpoint: string,
   headers: Record<string, string>,
   fetchImpl: FetchLike,
@@ -220,7 +226,7 @@ async function request(
  * exactly these two names, together: pre-headers in `unreachable`, mid-body
  * in `parseJson`.
  */
-function isTimeoutName(err: unknown): boolean {
+export function isTimeoutName(err: unknown): boolean {
   const name = errorName(err);
   return name === "TimeoutError" || name === "AbortError";
 }
@@ -384,7 +390,7 @@ async function parseJson(
 }
 
 /** Best-effort disposal must never replace the refusal or expose cleanup errors. */
-async function cancelUnreadBody(res: Response): Promise<void> {
+export async function cancelUnreadBody(res: Response): Promise<void> {
   try {
     await res.body?.cancel();
   } catch {
@@ -392,14 +398,22 @@ async function cancelUnreadBody(res: Response): Promise<void> {
   }
 }
 
-/** Reads the response body, refusing anything larger than MAX_BODY_BYTES. */
-async function readBodyCapped(endpoint: string, res: Response): Promise<string> {
+/**
+ * Reads the response body, refusing anything larger than `maxBytes` (the
+ * client's own 1 MiB unless the caller sets a tighter cap) with a RouterError;
+ * any other failure of the read propagates as the runtime raised it.
+ */
+export async function readBodyCapped(
+  endpoint: string,
+  res: Response,
+  maxBytes: number = MAX_BODY_BYTES,
+): Promise<string> {
   const declared = res.headers.get("content-length");
   if (declared !== null) {
     const length = Number(declared);
-    if (Number.isFinite(length) && length > MAX_BODY_BYTES) {
+    if (Number.isFinite(length) && length > maxBytes) {
       await cancelUnreadBody(res);
-      throw new RouterError(`GET ${endpoint} response body exceeds ${MAX_BODY_BYTES} bytes`);
+      throw new RouterError(`GET ${endpoint} response body exceeds ${maxBytes} bytes`);
     }
   }
   // Only null-body statuses (204/205/304) carry a null body, and those never
@@ -417,11 +431,11 @@ async function readBodyCapped(endpoint: string, res: Response): Promise<string> 
       continue;
     }
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel().catch(() => {
         // the connection is being discarded either way
       });
-      throw new RouterError(`GET ${endpoint} response body exceeds ${MAX_BODY_BYTES} bytes`);
+      throw new RouterError(`GET ${endpoint} response body exceeds ${maxBytes} bytes`);
     }
     chunks.push(value);
   }

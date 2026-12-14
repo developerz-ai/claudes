@@ -50,3 +50,12 @@ export function activeProfileFile(dir: string): string {
 export function settingsFile(dir: string, profile: string, digest: string): string {
   return `${dir}/settings.${profile}.${digest}.json`;
 }
+
+/**
+ * The MCP config a routed launch hands Claude Code, one per profile: the
+ * router's published server list, which doubles as the copy reused when
+ * the list cannot be fetched.
+ */
+export function mcpConfigFile(dir: string, profile: string): string {
+  return `${dir}/mcp.${profile}.json`;
+}

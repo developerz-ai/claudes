@@ -1,30 +1,22 @@
 import { createHmac } from "node:crypto";
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  unlinkSync,
-} from "node:fs";
-import { dirname } from "node:path";
+import { lstatSync, readdirSync, unlinkSync } from "node:fs";
+import { basename } from "node:path";
 import { ConfigError } from "../config/errors";
-import { settingsFile } from "../config/paths";
-import { writePrivateFile } from "../config/private-file";
+import { mcpConfigFile, settingsFile } from "../config/paths";
+import { privateFileMatches, writePrivateFile } from "../config/private-file";
 import { errorName } from "../router/errors";
 
 const TEMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const GENERATED_NAME = /^settings\.([a-z0-9][a-z0-9-]{0,31})\.[0-9a-f]{16}\.json(?:\.tmp-.+)?$/;
 /**
  * writePrivateFile's `<path>.tmp-…` siblings: generated settings (per-pid and
- * per-digest), the config files (default and named profiles) and the active
- * profile marker. A crash between the temp write and the rename strands one;
- * the config ones hold the router key.
+ * per-digest), the generated MCP config per profile, the config files
+ * (default and named profiles) and the active profile marker. A crash
+ * between the temp write and the rename strands one; the config ones hold
+ * the router key.
  */
 const TEMP_NAME =
-  /^(?:(?:settings\.[1-9]\d*|settings\.[a-z0-9][a-z0-9-]{0,31}\.[0-9a-f]{16}|config(?:\.[a-z0-9][a-z0-9-]{0,31})?)\.json|active-profile)\.tmp-.+$/;
+  /^(?:(?:settings\.[1-9]\d*|settings\.[a-z0-9][a-z0-9-]{0,31}\.[0-9a-f]{16}|mcp\.[a-z0-9][a-z0-9-]{0,31}|config(?:\.[a-z0-9][a-z0-9-]{0,31})?)\.json|active-profile)\.tmp-.+$/;
 
 export function launchSettingsPath(
   dir: string,
@@ -40,35 +32,8 @@ export function launchSettingsPath(
   return settingsFile(dir, profile, digest);
 }
 
-function privateSettingsMatch(path: string, payload: string): boolean {
-  const uid = process.getuid?.();
-  let fd: number | undefined;
-  try {
-    const directory = lstatSync(dirname(path));
-    if (
-      !directory.isDirectory() ||
-      (directory.mode & 0o777) !== 0o700 ||
-      (uid !== undefined && directory.uid !== uid)
-    )
-      return false;
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const file = fstatSync(fd);
-    return (
-      file.isFile() &&
-      (file.mode & 0o777) === 0o600 &&
-      (uid === undefined || file.uid === uid) &&
-      file.size === Buffer.byteLength(payload) &&
-      readFileSync(fd, "utf8") === payload
-    );
-  } catch {
-    return false;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
 export function writeLaunchSettings(path: string, payload: string): void {
-  if (privateSettingsMatch(path, payload)) return;
+  if (privateFileMatches(path, payload)) return;
   writePrivateFile(path, payload, {
     noun: "settings",
     remedy: 'remove it and re-run "claudes login"',
@@ -77,7 +42,8 @@ export function writeLaunchSettings(path: string, payload: string): void {
 
 /**
  * Detached sessions may need any completed settings file. Sweep only old
- * atomic-write leftovers — of settings, config and active-profile writes.
+ * atomic-write leftovers — of settings, MCP config, config and active-profile
+ * writes.
  */
 export function sweepStaleLaunchSettings(dir: string, now = Date.now()): void {
   let names: string[];
@@ -112,11 +78,16 @@ export function sweepStaleLaunchSettings(dir: string, now = Date.now()): void {
   }
 }
 
-/** Called only inside the profile mutation lock and a verified private directory. */
+/**
+ * Removes a profile's generated files: its settings files and its MCP config,
+ * so a later profile of the same name never starts from another router's list.
+ * Called only inside the profile mutation lock and a verified private directory.
+ */
 export function removeProfileSettings(dir: string, profile: string): void {
   const uid = process.getuid?.();
+  const mcpName = basename(mcpConfigFile(dir, profile));
   for (const name of readdirSync(dir)) {
-    if (GENERATED_NAME.exec(name)?.[1] !== profile) continue;
+    if (GENERATED_NAME.exec(name)?.[1] !== profile && name !== mcpName) continue;
     const path = `${dir}/${name}`;
     try {
       const stat = lstatSync(path);

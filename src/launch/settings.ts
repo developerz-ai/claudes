@@ -77,6 +77,17 @@ function autocompactPct(value: string | undefined): string {
   return value !== undefined && /^(100|[1-9][0-9]?)$/.test(value) ? value : DEFAULT_AUTOCOMPACT_PCT;
 }
 
+/**
+ * Claude Code's switch for the claude.ai connectors, pinned to "false" in
+ * every generated settings file: the connectors run on a claude.ai login,
+ * through Anthropic's own proxy, so they cannot work under router
+ * credentials. Claude Code 2.1.346 already skips them while an apiKeyHelper
+ * is set; the pin keeps them off on versions that do not, and matches the
+ * router's own environment for the sessions it runs. The router's MCP server
+ * list (src/launch/mcp-config.ts) is unaffected: it is not a connector.
+ */
+export const CLAUDEAI_CONNECTORS_VAR = "ENABLE_CLAUDEAI_MCP_SERVERS";
+
 /** The value pinned for NO_PROXY/no_proxy when the router is on loopback. */
 const LOOPBACK_NO_PROXY = "127.0.0.1,localhost,::1";
 
@@ -239,6 +250,7 @@ function mergedNoProxy(parentEnv: Env, loopbackHost: string | undefined): string
  * every PINNED_TRANSPORT_ENV name is pinned to the parent env's value — the
  * proxy pairs per pair, NO_PROXY/no_proxy to one merged value — the
  * PARENT_ONLY_TRANSPORT_ENV names are emitted only when the parent sets them,
+ * the claude.ai connectors are switched off (CLAUDEAI_CONNECTORS_VAR),
  * the three tier defaults pin every model name to a router-served id (Haiku
  * always pinned, so background work never runs on Opus), and the deny list
  * turns off what the router cannot serve. A launch that asks for it starts in
@@ -271,6 +283,7 @@ export function buildSettings(
     ANTHROPIC_DEFAULT_SONNET_MODEL: tiers.sonnet,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: tiers.haiku,
     ...disabledEnv(launch?.routerVersion),
+    [CLAUDEAI_CONNECTORS_VAR]: "false",
     ANTHROPIC_AUTH_TOKEN: "",
     ANTHROPIC_API_KEY: "",
     // Empty string is falsy, so each pin reads as "switch off" to Claude Code.

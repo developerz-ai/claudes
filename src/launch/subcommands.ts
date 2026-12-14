@@ -35,6 +35,17 @@ export function classify(args: readonly string[]): "manage" | "dispatch" | "sess
   return "session";
 }
 
+/**
+ * True when the launch hands Claude Code the router's MCP config: every
+ * session, and of the dispatch commands only `agents` — verified on Claude
+ * Code 2.1.346, where `claude agents --help` lists the MCP config option and
+ * `claude remote-control --help` does not. Management commands never get it.
+ */
+export function takesMcpConfig(args: readonly string[]): boolean {
+  const launchClass = classify(args);
+  return launchClass === "session" || (launchClass === "dispatch" && args[0] === "agents");
+}
+
 export function offRouterOption(args: readonly string[]): string | undefined {
   if (args[0] === "ultrareview") return "ultrareview";
   for (let i = 0; i < args.length; i++) {

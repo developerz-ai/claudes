@@ -56,7 +56,7 @@ describe("run: claude resolution and exit codes", () => {
     expect(errText()).toContain("could not run");
   });
 
-  test("spawns with --settings first, the user args after, and the stripped env", async () => {
+  test("spawns with --settings first, the MCP config next, the user args after, and the stripped env", async () => {
     const code = await h.drive(["--model", "claude-opus", "-p", "hi"], {
       spawnScript: (child) => child.emit("exit", 0, null),
     });
@@ -66,6 +66,7 @@ describe("run: claude resolution and exit codes", () => {
     expect(h.spawnCalls[0]?.argv).toEqual([
       "--settings",
       expect.stringMatching(/settings\.default\.[0-9a-f]{16}\.json$/),
+      `--mcp-config=${join(h.dir, "mcp.default.json")}`,
       "--model",
       "opus",
       "-p",

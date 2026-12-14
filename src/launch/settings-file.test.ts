@@ -109,6 +109,47 @@ describe("launch settings files", () => {
     });
   });
 
+  test("sweep also removes stranded MCP config temporaries, never the MCP config itself", () => {
+    withDir((dir) => {
+      const now = Date.now();
+      const old = new Date(now - 25 * 60 * 60 * 1000);
+      const stale = [
+        join(dir, "mcp.default.json.tmp-1a-2b-3c"),
+        join(dir, "mcp.work.json.tmp-1a-2b-3c"),
+      ];
+      const preserved = [
+        join(dir, "mcp.default.json"),
+        join(dir, "mcp.work.json"),
+        join(dir, "mcp.Bad.json.tmp-1a"),
+        join(dir, "mcp.json.tmp-1a"),
+      ];
+      for (const file of [...stale, ...preserved]) {
+        writeFileSync(file, "{}\n");
+        utimesSync(file, old, old);
+      }
+      sweepStaleLaunchSettings(dir, now);
+      expect(preserved.every(existsSync)).toBe(true);
+      expect(stale.some(existsSync)).toBe(false);
+    });
+  });
+
+  test("removing a profile's generated files takes its MCP config, and only its own", () => {
+    withDir((dir) => {
+      const work = launchSettingsPath(dir, "work", "{}\n", KEY);
+      const kept = [
+        launchSettingsPath(dir, "home", "{}\n", KEY),
+        join(dir, "mcp.home.json"),
+        join(dir, "mcp.work-2.json"),
+        join(dir, "config.work.json"),
+      ];
+      const removed = [work, join(dir, "mcp.work.json")];
+      for (const file of [...kept, ...removed]) writeFileSync(file, "{}\n");
+      removeProfileSettings(dir, "work");
+      expect(kept.every(existsSync)).toBe(true);
+      expect(removed.some(existsSync)).toBe(false);
+    });
+  });
+
   test("does not sweep through a symlinked config directory", () => {
     withDir((dir) => {
       const target = join(dir, "target");

@@ -13,6 +13,7 @@ import {
 import { checkEffectiveModel } from "../doctor/checks/effective-model";
 import { checkLaunchGate } from "../doctor/checks/launch-gate";
 import { checkLive, type PostFetch } from "../doctor/checks/live";
+import { checkMcp } from "../doctor/checks/mcp";
 import { checkRouter } from "../doctor/checks/router";
 import { checkRuntime } from "../doctor/checks/runtime";
 import { checkWiring, type ProbeSignalWiring } from "../doctor/checks/wiring";
@@ -145,6 +146,7 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps): Prom
     });
     report(routerCheck.results);
     modelEntries = routerCheck.modelEntries;
+    report(await checkMcp({ config: configCheck.config, env: deps.env, fetch: deps.fetch }));
   }
 
   report(

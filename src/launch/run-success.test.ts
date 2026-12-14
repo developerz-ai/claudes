@@ -18,7 +18,12 @@ import {
   SCRIPT,
   sampleConfig,
 } from "./run-harness";
-import { PARENT_ONLY_TRANSPORT_ENV, PINNED_TRANSPORT_ENV, type Settings } from "./settings";
+import {
+  CLAUDEAI_CONNECTORS_VAR,
+  PARENT_ONLY_TRANSPORT_ENV,
+  PINNED_TRANSPORT_ENV,
+  type Settings,
+} from "./settings";
 import { denyRules, disabledEnv } from "./unsupported";
 
 /**
@@ -98,6 +103,7 @@ function expectedEnvKeys(parentOnly: readonly string[]): string[] {
     "CLAUDES_MODEL_WINDOWS",
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
     ...Object.keys(disabledEnv()),
+    CLAUDEAI_CONNECTORS_VAR,
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_API_KEY",
     ...PROVIDER_SWITCHES,

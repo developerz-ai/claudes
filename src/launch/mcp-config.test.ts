@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { KEY, MANIFEST_PATH, ROUTER } from "../test-support/fixtures";
+import { assertNoKeyFragment } from "../test-support/redact";
+import { mcpEnabled, prepareMcpConfig, routerMcp, skippedNote } from "./mcp-config";
+
+let root: string;
+let dir: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "claudes-mcp-config-"));
+  dir = join(root, "claudes");
+  mkdirSync(dir, { mode: 0o700 });
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+const CONFIG = {
+  version: 1 as const,
+  baseUrl: ROUTER,
+  key: KEY,
+  tiers: { opus: "o", sonnet: "s", haiku: "h" },
+};
+
+describe("mcpEnabled", () => {
+  test("only 0, off, false and no — in any case — turn it off", () => {
+    for (const off of ["0", "off", "Off", "false", "FALSE", "no", "No"]) {
+      expect(mcpEnabled({ CLAUDES_MCP: off })).toBe(false);
+    }
+    for (const on of [undefined, "", "1", "on", "true", "yes", " 0", "disabled"]) {
+      expect(mcpEnabled({ CLAUDES_MCP: on })).toBe(true);
+    }
+  });
+});
+
+describe("routerMcp", () => {
+  test("maps the fetch and the validation onto one outcome", async () => {
+    const answer = (status: number, body: string) => async (url: string) => {
+      expect(new URL(url).pathname).toBe(MANIFEST_PATH);
+      return new Response(body, { status });
+    };
+    expect(await routerMcp(CONFIG, answer(404, ""), 100)).toEqual({ kind: "none" });
+    expect(await routerMcp(CONFIG, answer(500, ""), 100)).toEqual({
+      kind: "unavailable",
+      reason: "HTTP 500",
+    });
+    expect(await routerMcp(CONFIG, answer(200, "nope"), 100)).toEqual({
+      kind: "invalid",
+      reason: "it is not JSON",
+    });
+    const list = JSON.stringify({
+      version: 1,
+      servers: { a: { url: "https://a.example" }, B: { url: "https://b.example" } },
+    });
+    expect(await routerMcp(CONFIG, answer(200, list), 100)).toEqual({
+      kind: "servers",
+      servers: [{ name: "a", type: "http", url: "https://a.example" }],
+      skipped: [{ server: "#2", reason: "its name is not a valid server name" }],
+    });
+  });
+
+  test("never throws", async () => {
+    const outcome = await routerMcp(
+      CONFIG,
+      () => {
+        throw new Error(`sync throw ${KEY}`);
+      },
+      100,
+    );
+    expect(outcome.kind).toBe("unavailable");
+    assertNoKeyFragment(JSON.stringify(outcome), KEY);
+  });
+});
+
+describe("prepareMcpConfig", () => {
+  test("a list is written 0600 and handed over; the skipped servers become notes", () => {
+    const launch = prepareMcpConfig(
+      dir,
+      "default",
+      {
+        kind: "servers",
+        servers: [{ name: "a", type: "http", url: "https://a.example" }],
+        skipped: [{ server: "b", reason: "it has no url" }],
+      },
+      KEY,
+    );
+    const path = join(dir, "mcp.default.json");
+    expect(launch).toEqual({
+      path,
+      notes: ["the router's MCP server b was skipped: it has no url"],
+    });
+    expect(skippedNote({ server: "#4", reason: "x" })).toBe(
+      "the router's MCP server #4 was skipped: x",
+    );
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      mcpServers: { a: { type: "http", url: "https://a.example" } },
+    });
+  });
+
+  test("a file that cannot be written falls back without throwing", () => {
+    // A directory where the file belongs: the rename over it fails.
+    mkdirSync(join(dir, "mcp.default.json"));
+    const launch = prepareMcpConfig(dir, "default", { kind: "none" }, KEY);
+    expect(launch.path).toBeUndefined();
+    expect(launch.notes).toHaveLength(1);
+    expect(launch.notes[0]).toMatch(
+      /^the router's MCP server list could not be saved \([A-Za-z0-9_]+\); this session starts without the router's MCP servers$/,
+    );
+  });
+
+  test("a group-readable config directory disqualifies the last copy", () => {
+    prepareMcpConfig(dir, "default", { kind: "none" }, KEY);
+    chmodSync(dir, 0o750);
+    const launch = prepareMcpConfig(
+      dir,
+      "default",
+      { kind: "unavailable", reason: "HTTP 500" },
+      KEY,
+    );
+    expect(launch.path).toBeUndefined();
+    chmodSync(dir, 0o700);
+    expect(
+      prepareMcpConfig(dir, "default", { kind: "unavailable", reason: "HTTP 500" }, KEY).path,
+    ).toBe(join(dir, "mcp.default.json"));
+  });
+});

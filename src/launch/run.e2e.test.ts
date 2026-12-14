@@ -19,7 +19,7 @@ import { configDir, configFile } from "../config/paths";
 import type { Config } from "../config/schema";
 import { writeConfig } from "../config/store";
 import type { FetchLike } from "../router/client";
-import { KEY, ROUTER, routerResponse } from "../test-support/fixtures";
+import { KEY, MANIFEST_PATH, ROUTER, routerResponse } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
 import { ROUTER_UNREACHABLE_MESSAGE } from "./preflight";
 import {
@@ -37,8 +37,9 @@ const SPAWN_TEST_TIMEOUT_MS = 30_000;
 /**
  * A real executable on PATH. It records its argv, the sorted names of its env,
  * how many times the router key appears anywhere in argv or env values, how
- * many SIGINTs it received, and what its --settings file looked like while it
- * ran (existence, mode, contents) — the file outlives both this process and
+ * many SIGINTs it received, and what its --settings file and its
+ * --mcp-config=<path> file looked like while it ran (existence, mode,
+ * contents) — the files outlive both this process and
  * the launcher, until a later launch sweeps it. It exits with the code from
  * FAKE_CLAUDE_EXIT, waits to die by signal when FAKE_CLAUDE_WAIT is set, or,
  * when FAKE_CLAUDE_TRAP_SIGINT is set, traps SIGINT like the real claude under
@@ -71,6 +72,17 @@ if (settingsAt !== -1) {
     settings = { exists: false };
   }
 }
+let mcp = null;
+const mcpArg = process.argv.find((arg) => arg.startsWith("--mcp-config="));
+if (mcpArg !== undefined) {
+  const path = mcpArg.slice("--mcp-config=".length);
+  try {
+    const st = fs.statSync(path);
+    mcp = { path, exists: true, mode: st.mode & 0o777, text: fs.readFileSync(path, "utf8") };
+  } catch {
+    mcp = { path, exists: false };
+  }
+}
 let sigints = 0;
 let exitedAt = 0;
 function dump() {
@@ -81,6 +93,7 @@ function dump() {
     envNames: Object.keys(process.env).sort(),
     keyCount,
     settings,
+    mcp,
     sigints,
     exitedAt,
   };
@@ -129,6 +142,7 @@ interface ClaudeRecord {
   envNames: string[];
   keyCount: number;
   settings: ClaudeSettingsRecord;
+  mcp: (ClaudeSettingsRecord & { readonly path: string }) | null;
   sigints: number;
   exitedAt: number;
 }
@@ -271,6 +285,7 @@ describe("run e2e: the happy path", () => {
       expect(record.argv.slice(2)).toEqual([
         "--settings",
         expect.stringMatching(/settings\.default\.[0-9a-f]{16}\.json$/),
+        `--mcp-config=${join(dir, "mcp.default.json")}`,
         "--model",
         "opus",
         "-p",
@@ -311,8 +326,52 @@ describe("run e2e: the happy path", () => {
         "agents",
         "--settings",
         expect.stringMatching(/settings\.default\.[0-9a-f]{16}\.json$/),
+        `--mcp-config=${join(dir, "mcp.default.json")}`,
         "--help",
       ]);
+    },
+    SPAWN_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "the fake claude reads the router's MCP list from the one --mcp-config=<path> element",
+    async () => {
+      const list = JSON.stringify({
+        version: 1,
+        servers: {
+          tickets: { url: "https://tickets.example/mcp" },
+          chat: { url: "https://chat.example/mcp", oauth: { callbackPort: 3118 } },
+        },
+      });
+      const fetch: FetchLike = async (url, init) =>
+        new URL(url).pathname === MANIFEST_PATH
+          ? new Response(list, { status: 200 })
+          : healthyFetch(url, init);
+      expect(await drive(["-p", "hello"], { fetch })).toBe(7);
+      const record = await readRecord();
+      const path = join(dir, "mcp.default.json");
+      expect(record.argv.slice(4)).toEqual([`--mcp-config=${path}`, "-p", "hello"]);
+      expect(record.mcp).toEqual({
+        path,
+        exists: true,
+        mode: 0o600,
+        text: `${JSON.stringify(
+          {
+            mcpServers: {
+              chat: {
+                type: "http",
+                url: "https://chat.example/mcp",
+                oauth: { callbackPort: 3118 },
+              },
+              tickets: { type: "http", url: "https://tickets.example/mcp" },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+      });
+      expect(err.join("")).toBe("");
+      assertNoKeyFragment(JSON.stringify(record), KEY);
     },
     SPAWN_TEST_TIMEOUT_MS,
   );

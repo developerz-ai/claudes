@@ -1,8 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { baseUrlSchema, keySchema } from "../config/schema";
-import { KEY, ROUTER, type RouterResponseOptions, routerResponse } from "./fixtures";
+import { KEY, MANIFEST_PATH, ROUTER, type RouterResponseOptions, routerResponse } from "./fixtures";
 
 describe("routerResponse", () => {
+  test("the MCP list path answers 404 by default, like a router that publishes none", async () => {
+    expect(MANIFEST_PATH).toBe("/.well-known/claudes/mcp.json");
+    const response = routerResponse(`${ROUTER}${MANIFEST_PATH}`);
+    expect(response.status).toBe(404);
+    const listed = routerResponse(`${ROUTER}${MANIFEST_PATH}`, {
+      manifestStatus: 200,
+      manifestBody: '{"version":1,"servers":{}}',
+    });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ version: 1, servers: {} });
+    const supplied = new Response(null, { status: 503 });
+    expect(routerResponse(`${ROUTER}${MANIFEST_PATH}`, { manifestResponse: supplied })).toBe(
+      supplied,
+    );
+  });
+
   const defaults = [
     { path: "/healthz", body: { version: "1.4.2" } },
     {
