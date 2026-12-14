@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { type FetchLike, TLS_VERIFY_CODES } from "../router/client";
+import { MANIFEST_PATH } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
 import {
   PREFLIGHT_TIMEOUT_NOTE_MESSAGE,
@@ -396,7 +397,8 @@ describe("launch catalog preflight", () => {
   for (const issue of ["500", "malformed", "timeout"]) {
     test(`catalog ${issue} uses the snapshot and still starts`, async () => {
       const fetch: FetchLike = async (url, init) => {
-        if (url.endsWith("/healthz")) return healthyFetch(url, init);
+        // Only the catalog misbehaves: health and the MCP list answer as usual.
+        if (url.endsWith("/healthz") || url.endsWith(MANIFEST_PATH)) return healthyFetch(url, init);
         if (issue === "500") return new Response(null, { status: 500 });
         if (issue === "malformed") return new Response('{"data":false}');
         return new Promise((_resolve, reject) => {
@@ -424,7 +426,9 @@ test("health failure prevents any authenticated catalog request", async () => {
     return new Response(null, { status: 404 });
   };
   expect(await h.drive(["-p", "hello"], { fetch })).toBe(69);
-  expect(requestPaths).toEqual(["/healthz"]);
+  // The MCP list is fetched alongside the health check — without a credential
+  // (asserted above for every request) — and never in place of it.
+  expect(requestPaths).toEqual(["/healthz", MANIFEST_PATH]);
   expect(h.spawnCalls).toEqual([]);
   assertNoKeyFragment(errText(), KEY);
 });

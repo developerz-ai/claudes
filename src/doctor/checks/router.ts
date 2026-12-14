@@ -21,6 +21,11 @@ const WITHHELD_DETAIL = "the answer was withheld (it carried key material)";
 
 export interface RouterCheck {
   readonly results: CheckResult[];
+  /**
+   * False when /healthz failed: a launch would refuse before anything else
+   * the router serves matters, so later router-dependent checks stand down.
+   */
+  readonly healthy: boolean;
   /** The ids /v1/models served, for the effective-model check; undefined on failure. */
   readonly modelIds: string[] | undefined;
   readonly modelEntries?: readonly ModelEntry[];
@@ -55,6 +60,7 @@ export async function checkRouter(deps: RouterDeps): Promise<RouterCheck> {
           fix: "check the router is running and reachable from this machine",
         },
       ],
+      healthy: false,
       modelIds: undefined,
     };
   }
@@ -83,7 +89,7 @@ export async function checkRouter(deps: RouterDeps): Promise<RouterCheck> {
         fix: "check the router's logs; /healthz works but /v1/models does not",
       });
     }
-    return { results, modelIds: undefined };
+    return { results, healthy: true, modelIds: undefined };
   }
   const ids = entries.map(({ id }) => id);
   results.push({ status: "PASS", title: `the key lists ${ids.length} models on /v1/models` });
@@ -104,7 +110,7 @@ export async function checkRouter(deps: RouterDeps): Promise<RouterCheck> {
   } else {
     results.push({ status: "PASS", title: "every pinned tier is served by the router" });
   }
-  return { results, modelIds: ids, modelEntries: entries };
+  return { results, healthy: true, modelIds: ids, modelEntries: entries };
 }
 
 /**

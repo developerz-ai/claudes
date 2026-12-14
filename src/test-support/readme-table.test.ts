@@ -578,6 +578,16 @@ const ENV_NAMES_OUTSIDE_THE_LISTS: ReadonlyArray<{
     owned: /env\.CLAUDES_PREFLIGHT_TIMEOUT_MS\b/,
   },
   {
+    name: "CLAUDES_MCP",
+    file: "src/launch/mcp-config.ts",
+    owned: /env\.CLAUDES_MCP\b/,
+  },
+  {
+    name: "ENABLE_CLAUDEAI_MCP_SERVERS",
+    file: "src/launch/settings.ts",
+    owned: /"ENABLE_CLAUDEAI_MCP_SERVERS"/,
+  },
+  {
     name: "BUN_CONFIG_VERBOSE_FETCH",
     file: "src/launch/run.ts",
     owned: /env\.BUN_CONFIG_VERBOSE_FETCH\b/,

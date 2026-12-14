@@ -13,6 +13,7 @@ import {
 import { checkEffectiveModel } from "../doctor/checks/effective-model";
 import { checkLaunchGate } from "../doctor/checks/launch-gate";
 import { checkLive, type PostFetch } from "../doctor/checks/live";
+import { checkMcp, MCP_SKIPPED_UNHEALTHY, type PortInUse } from "../doctor/checks/mcp";
 import { checkRouter } from "../doctor/checks/router";
 import { checkRuntime } from "../doctor/checks/runtime";
 import { checkWiring, type ProbeSignalWiring } from "../doctor/checks/wiring";
@@ -59,6 +60,8 @@ export interface DoctorDeps {
   /** The signals the wiring probe traps so it can delete the key copy. */
   readonly signals?: ProbeSignalWiring;
   readonly createStub?: () => Promise<RouterStub>;
+  /** Whether a localhost port is taken, for the MCP check's callback ports. */
+  readonly portInUse?: PortInUse;
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
 }
@@ -145,6 +148,20 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps): Prom
     });
     report(routerCheck.results);
     modelEntries = routerCheck.modelEntries;
+    if (routerCheck.healthy) {
+      report(
+        await checkMcp({
+          config: configCheck.config,
+          env: deps.env,
+          fetch: deps.fetch,
+          portInUse: deps.portInUse,
+        }),
+      );
+    } else {
+      // A router that failed its health check would refuse the launch before
+      // the list mattered, and asking it again would only pay its timeout twice.
+      report([MCP_SKIPPED_UNHEALTHY]);
+    }
   }
 
   report(

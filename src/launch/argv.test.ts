@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { KEY } from "../test-support/fixtures";
-import { buildArgv, optionValue } from "./argv";
+import { buildArgv, mcpConfigArg, optionValue } from "./argv";
 
 const SETTINGS = "/home/dev/.config/claudes/settings.json";
 
@@ -209,5 +209,47 @@ describe("buildArgv", () => {
       ok: true,
       argv: ["--settings", SETTINGS, "-p", "run with --settings enabled"],
     });
+  });
+});
+
+describe("buildArgv: the router's MCP config", () => {
+  const MCP = "/home/u/.config/claudes/mcp.default.json";
+
+  test("one --mcp-config=<path> element right after the settings pair, for a session", () => {
+    expect(buildArgv(["-p", "hello world"], SETTINGS, "session", MCP)).toEqual({
+      ok: true,
+      argv: ["--settings", SETTINGS, `--mcp-config=${MCP}`, "-p", "hello world"],
+    });
+    expect(mcpConfigArg(MCP)).toBe(`--mcp-config=${MCP}`);
+  });
+
+  test("after the command word and the settings pair, for a dispatch command", () => {
+    expect(buildArgv(["agents", "--help"], SETTINGS, "dispatch", MCP)).toEqual({
+      ok: true,
+      argv: ["agents", "--settings", SETTINGS, `--mcp-config=${MCP}`, "--help"],
+    });
+  });
+
+  test("no path, no element; a user's own --mcp-config passes through untouched", () => {
+    expect(buildArgv(["-p", "hi"], SETTINGS)).toEqual({
+      ok: true,
+      argv: ["--settings", SETTINGS, "-p", "hi"],
+    });
+    expect(buildArgv(["--mcp-config", "mine.json", "-p", "hi"], SETTINGS, "session", MCP)).toEqual({
+      ok: true,
+      argv: [
+        "--settings",
+        SETTINGS,
+        `--mcp-config=${MCP}`,
+        "--mcp-config",
+        "mine.json",
+        "-p",
+        "hi",
+      ],
+    });
+  });
+
+  test("refusals stay refusals with an MCP path", () => {
+    expect(buildArgv(["--settings", "x"], SETTINGS, "session", MCP).ok).toBe(false);
   });
 });

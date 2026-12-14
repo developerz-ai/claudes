@@ -6,11 +6,11 @@ import { configDir, configFile } from "../config/paths";
 import type { Config } from "../config/schema";
 import { writeConfig } from "../config/store";
 import type { FetchLike } from "../router/client";
-import { KEY, ROUTER, routerResponse } from "../test-support/fixtures";
+import { KEY, MANIFEST_PATH, ROUTER, routerResponse } from "../test-support/fixtures";
 import { type Child, run, type SignalWiring, type SpawnFn } from "./run";
 
 /** Shared fixtures for the run test files; the spawn seam is always a stub. */
-export { KEY, ROUTER };
+export { KEY, MANIFEST_PATH, ROUTER };
 export const NODE = "/usr/local/bin/node";
 export const SCRIPT = "/opt/claudes/bin/claudes.js";
 
@@ -39,6 +39,33 @@ export const healthyFetch: FetchLike = async (url) =>
   routerResponse(url, {
     modelsBody: JSON.stringify({ data: Object.values(sampleConfig().tiers).map((id) => ({ id })) }),
   });
+
+/** One request the router saw: its path and whether it carried a credential. */
+export interface RouterRequest {
+  readonly path: string;
+  readonly credential: boolean;
+}
+
+/**
+ * A healthy router whose MCP server list answers `manifest`: a status and
+ * body, or a function producing the whole answer (a hang, a throw). Every
+ * request is recorded in `seen`.
+ */
+export function routerWithManifest(
+  manifest: { readonly status?: number; readonly body?: string } | FetchLike,
+  seen: RouterRequest[] = [],
+): FetchLike {
+  return async (url, init) => {
+    const path = new URL(url).pathname;
+    const names = Object.keys(init.headers).map((name) => name.toLowerCase());
+    seen.push({ path, credential: names.includes("authorization") || names.includes("x-api-key") });
+    if (path === MANIFEST_PATH) {
+      if (typeof manifest === "function") return await manifest(url, init);
+      return new Response(manifest.body ?? "", { status: manifest.status ?? 200 });
+    }
+    return await healthyFetch(url, init);
+  };
+}
 
 export const deadFetch: FetchLike = async () => {
   throw new TypeError("fetch failed");

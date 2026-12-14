@@ -89,11 +89,24 @@ function mapModelValue(value: string): string {
 }
 
 /**
+ * Claude Code's MCP config option as ONE argv element. The option is
+ * variadic: in its separated form (`--mcp-config <path>`) Claude Code would
+ * read the user's prompt that follows as one more config path, while the
+ * `=` form ends the option at its own element.
+ */
+export function mcpConfigArg(path: string): string {
+  return `--mcp-config=${path}`;
+}
+
+/**
  * Builds the `claude` argv with the generated settings first for a session
- * or immediately after the word for a dispatch command. `--model claude-opus|claude-sonnet|claude-haiku` (with an optional
+ * or immediately after the word for a dispatch command, followed — when the
+ * launch has one — by the generated MCP config as one `--mcp-config=<path>`
+ * element. `--model claude-opus|claude-sonnet|claude-haiku` (with an optional
  * `[1m]`) normalises to the bare family name. A user `--settings` or `--key` is
  * refused, as is any argument containing a router key — and no refused value is
- * ever echoed back. Everything after a `--` terminator is positional prompt
+ * ever echoed back. A user's own `--mcp-config` passes through: Claude Code
+ * loads both. Everything after a `--` terminator is positional prompt
  * text, so the rewriting stops there — but the key-shape refusal does not: a
  * router-key-shaped token after `--` is still refused.
  */
@@ -101,12 +114,14 @@ export function buildArgv(
   userArgs: readonly string[],
   settingsPath: string,
   launchClass: "session" | "dispatch" = "session",
+  mcpConfigPath?: string,
 ): ArgvResult {
   if (hasRouterKey(userArgs)) return refusedKey();
   const argv: string[] = [];
   const start = launchClass === "dispatch" ? 1 : 0;
   if (start === 1 && userArgs[0] !== undefined) argv.push(userArgs[0]);
   argv.push("--settings", settingsPath);
+  if (mcpConfigPath !== undefined) argv.push(mcpConfigArg(mcpConfigPath));
   for (let i = start; i < userArgs.length; i++) {
     const arg = userArgs[i] ?? "";
     if (arg === "--") {

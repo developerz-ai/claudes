@@ -197,10 +197,45 @@ describe("checkConflicts: managed settings", () => {
   });
 });
 
+const LOGIN = '{"claudeAiOauth":{}}';
+
 describe("checkConflicts: saved claude.ai login", () => {
+  test("a credentials file holding only MCP sign-ins is not a claude.ai login", () => {
+    const results = checkConflicts(
+      deps({
+        env: { HOME },
+        readFile: files({ [`${HOME}/.claude/.credentials.json`]: '{"mcpOAuth":{"x|0":{}}}' }),
+      }),
+    );
+    expect(results[3]?.status).toBe("PASS");
+  });
+
+  test("a credentials file holding a login beside MCP sign-ins is reported", () => {
+    const results = checkConflicts(
+      deps({
+        env: { HOME },
+        readFile: files({
+          [`${HOME}/.claude/.credentials.json`]: '{"mcpOAuth":{},"claudeAiOauth":{}}',
+        }),
+      }),
+    );
+    expect(results[3]?.status).toBe("INFO");
+    expect(results[3]?.title).toContain("a saved claude.ai login exists");
+  });
+
+  test("a credentials file that does not parse is reported, not ignored", () => {
+    for (const text of ["not json", "[]", "null"]) {
+      const results = checkConflicts(
+        deps({ env: { HOME }, readFile: files({ [`${HOME}/.claude/.credentials.json`]: text }) }),
+      );
+      expect(results[3]?.status).toBe("INFO");
+      expect(results[3]?.title).toContain("a saved claude.ai login exists");
+    }
+  });
+
   test("a saved login is INFO with the expected-warning wording", () => {
     const results = checkConflicts(
-      deps({ env: { HOME }, readFile: files({ [`${HOME}/.claude/.credentials.json`]: "{}" }) }),
+      deps({ env: { HOME }, readFile: files({ [`${HOME}/.claude/.credentials.json`]: LOGIN }) }),
     );
     expect(results[3]?.status).toBe("INFO");
     expect(results[3]?.title).toContain("a start-up auth warning is expected");
@@ -223,7 +258,7 @@ describe("checkConflicts: saved claude.ai login", () => {
       deps({
         env: { HOME },
         platform: "darwin",
-        readFile: files({ [`${HOME}/.claude/.credentials.json`]: "{}" }),
+        readFile: files({ [`${HOME}/.claude/.credentials.json`]: LOGIN }),
       }),
     );
     expect(results[3]?.status).toBe("INFO");
@@ -238,7 +273,7 @@ test("doctor reads the custom Claude settings and credentials directory", () => 
       env: { HOME, CLAUDE_CONFIG_DIR: custom },
       readFile: files({
         [`${custom}/settings.json`]: '{"env":{"ANTHROPIC_AUTH_TOKEN":"redacted-fixture"}}',
-        [`${custom}/.credentials.json`]: "{}",
+        [`${custom}/.credentials.json`]: LOGIN,
       }),
     }),
   );

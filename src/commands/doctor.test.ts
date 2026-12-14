@@ -9,6 +9,7 @@ import type { PostFetch } from "../doctor/checks/live";
 import { createProbeDir } from "../doctor/checks/wiring";
 import { fakeClaudeProc, KEY, sampleConfig, TIERS, versionProc } from "../doctor/harness";
 import type { FetchLike } from "../router/client";
+import { MANIFEST_PATH } from "../test-support/fixtures";
 import { assertNoKeyFragment } from "../test-support/redact";
 import { type DoctorDeps, runDoctor } from "./doctor";
 
@@ -20,6 +21,9 @@ const IDS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"];
 const healthyRouter: FetchLike = async (url) => {
   if (url.endsWith("/healthz")) {
     return new Response(JSON.stringify({ version: "1.4.2" }), { status: 200 });
+  }
+  if (url.endsWith(MANIFEST_PATH)) {
+    return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
   }
   return new Response(JSON.stringify({ data: IDS.map((id) => ({ id })) }), { status: 200 });
 };
@@ -88,6 +92,9 @@ function verboseFetchHarness(d: Drive, value: string | undefined) {
   const fake = fakeClaudeProc();
   const h = deps(d, { runProc: fake.runProc });
   const calls = { gets: 0, posts: 0, loads: 0, probes: 0, reads: 0, resolves: 0, probeDirs: 0 };
+  // The MCP list request's header names, asserted once runDoctor returns: an
+  // expect thrown inside the stub would only become a WARN line.
+  const manifestHeaders: string[][] = [];
   const config = sampleConfig();
   const theDeps: DoctorDeps = {
     ...h.deps,
@@ -95,6 +102,10 @@ function verboseFetchHarness(d: Drive, value: string | undefined) {
     fetch: async (url, init) => {
       calls.gets += 1;
       if (url === `${config.baseUrl}/healthz`) {
+        return healthyRouter(url, init);
+      }
+      if (url === `${config.baseUrl}${MANIFEST_PATH}`) {
+        manifestHeaders.push(Object.keys(init.headers).map((name) => name.toLowerCase()));
         return healthyRouter(url, init);
       }
       expect(url).toBe(`${config.baseUrl}/v1/models`);
@@ -129,7 +140,7 @@ function verboseFetchHarness(d: Drive, value: string | undefined) {
       return createProbeDir(base);
     },
   };
-  return { ...h, deps: theDeps, calls };
+  return { ...h, deps: theDeps, calls, manifestHeaders };
 }
 
 describe("runDoctor", () => {
@@ -160,6 +171,7 @@ describe("runDoctor", () => {
             resolves: 0,
             probeDirs: 0,
           });
+          expect(h.manifestHeaders).toEqual([]);
         } finally {
           rmSync(d.home, { recursive: true, force: true });
         }
@@ -172,7 +184,13 @@ describe("runDoctor", () => {
         try {
           const h = verboseFetchHarness(d, value);
           expect(await runDoctor(argv, h.deps)).toBe(0);
-          expect(h.calls.gets).toBe(2);
+          expect(h.calls.gets).toBe(3);
+          // The MCP list is a static file: the key never travels to it.
+          expect(h.manifestHeaders).toHaveLength(1);
+          for (const names of h.manifestHeaders) {
+            expect(names).not.toContain("authorization");
+            expect(names).not.toContain("x-api-key");
+          }
           expect(h.calls.posts).toBe(argv.length === 0 ? 0 : 1);
           expect(h.calls.loads).toBe(1);
           expect(h.calls.probes).toBe(2);
@@ -391,6 +409,7 @@ describe("runDoctor", () => {
             resolves: 0,
             probeDirs: 0,
           });
+          expect(h.manifestHeaders).toEqual([]);
         } finally {
           rmSync(d.home, { recursive: true, force: true });
         }
@@ -455,7 +474,11 @@ test("doctor's explicit profile wins and its re-login remedy targets that profil
       },
     });
     expect(code).toBe(1);
-    expect(endpoints).toEqual(["https://work.invalid/healthz", "https://work.invalid/v1/models"]);
+    expect(endpoints).toEqual([
+      "https://work.invalid/healthz",
+      "https://work.invalid/v1/models",
+      `https://work.invalid${MANIFEST_PATH}`,
+    ]);
     const output = h.out.join("") + h.err.join("");
     expect(output).toContain("claudes login --profile work");
     assertNoKeyFragment(output, KEY);
@@ -520,6 +543,122 @@ test("doctor replays a served saved model through scratch user settings", async 
     expect(calls).toBe(1);
     expect(h.out.join("")).toContain(`nothing else (model ${model})`);
     expect(readFileSync(userFile, "utf8")).toBe(text);
+  } finally {
+    rmSync(d.home, { recursive: true, force: true });
+  }
+});
+
+test("doctor reports the router's MCP list right after the router check, by name only", async () => {
+  const d = drive();
+  try {
+    const fake = fakeClaudeProc();
+    const h = deps(d, { runProc: fake.runProc });
+    const list = JSON.stringify({
+      version: 1,
+      servers: {
+        tickets: { url: "https://tickets.invalid/mcp" },
+        chat: { url: "https://chat.invalid/mcp", oauth: { callbackPort: 3118 } },
+      },
+    });
+    const code = await runDoctor([], {
+      ...h.deps,
+      fetch: async (url, init) =>
+        url.endsWith(MANIFEST_PATH)
+          ? new Response(list, { status: 200 })
+          : healthyRouter(url, init),
+      portInUse: async () => false,
+    });
+    expect(code).toBe(0);
+    const lines = h.out.join("").split("\n");
+    const tiers = lines.findIndex((line) => line.includes("every pinned tier is served"));
+    expect(lines.slice(tiers + 1, tiers + 3)).toEqual([
+      "[PASS] 2 MCP servers from the router: chat, tickets",
+      "[INFO] chat signs in through localhost:3118; that port is free",
+    ]);
+    expect(h.out.join("")).not.toContain("chat.invalid");
+    assertNoKeyFragment(h.out.join("") + h.err.join(""), KEY);
+  } finally {
+    rmSync(d.home, { recursive: true, force: true });
+  }
+});
+
+test("doctor never FAILs over the MCP list", async () => {
+  const d = drive();
+  try {
+    const fake = fakeClaudeProc();
+    const h = deps(d, { runProc: fake.runProc });
+    const code = await runDoctor([], {
+      ...h.deps,
+      fetch: async (url, init) =>
+        url.endsWith(MANIFEST_PATH)
+          ? new Response(null, { status: 500 })
+          : healthyRouter(url, init),
+    });
+    expect(code).toBe(0);
+    expect(h.out.join("")).toContain(
+      "[WARN] the router's MCP server list could not be fetched (HTTP 500)",
+    );
+  } finally {
+    rmSync(d.home, { recursive: true, force: true });
+  }
+});
+
+test("doctor warns when a pinned callback port is already taken, and still exits 0", async () => {
+  const d = drive();
+  try {
+    const fake = fakeClaudeProc();
+    const h = deps(d, { runProc: fake.runProc });
+    const list = JSON.stringify({
+      version: 1,
+      servers: { chat: { url: "https://chat.invalid/mcp", oauth: { callbackPort: 3118 } } },
+    });
+    const probed: number[] = [];
+    const code = await runDoctor([], {
+      ...h.deps,
+      fetch: async (url, init) =>
+        url.endsWith(MANIFEST_PATH)
+          ? new Response(list, { status: 200 })
+          : healthyRouter(url, init),
+      portInUse: async (port) => {
+        probed.push(port);
+        return true;
+      },
+    });
+    expect(code).toBe(0);
+    expect(probed).toEqual([3118]);
+    expect(h.out.join("")).toContain(
+      "[WARN] chat signs in through localhost:3118, and something on this machine is already listening there\n" +
+        "       fix: free port 3118 before you sign in to chat with /mcp\n",
+    );
+  } finally {
+    rmSync(d.home, { recursive: true, force: true });
+  }
+});
+
+test("a router that fails its health check is not asked for its MCP list: one timeout, not two", async () => {
+  const d = drive();
+  try {
+    const fake = fakeClaudeProc();
+    const h = deps(d, { runProc: fake.runProc });
+    const asked: string[] = [];
+    const code = await runDoctor([], {
+      ...h.deps,
+      fetch: async (url) => {
+        asked.push(new URL(url).pathname);
+        // What the client sees when the router black-holes the connection.
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+    });
+    expect(code).toBe(1);
+    expect(asked).toEqual(["/healthz"]);
+    const lines = h.out.join("").split("\n");
+    const health = lines.findIndex((line) => line.includes("failed the health check"));
+    expect(health).toBeGreaterThan(-1);
+    expect(lines[health + 2]).toBe(
+      "[INFO] MCP server list check skipped — the router failed its health check",
+    );
+    expect(h.out.join("")).not.toContain("could not be fetched");
+    assertNoKeyFragment(h.out.join("") + h.err.join(""), KEY);
   } finally {
     rmSync(d.home, { recursive: true, force: true });
   }

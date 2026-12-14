@@ -288,6 +288,24 @@ function managedResult(path: string, readFile: ReadText): CheckResult {
   return { status: "PASS", title: `managed settings ${path} set no conflicting keys` };
 }
 
+/**
+ * Claude Code keeps MCP sign-in tokens (`mcpOAuth`) in the same file as a
+ * claude.ai login (`claudeAiOauth`), so the file's presence alone proves
+ * nothing once a router MCP server has been signed in to. Only the login key
+ * counts; a file that does not parse as an object is reported, because
+ * unreadable is not absent.
+ */
+function holdsClaudeAiLogin(text: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return true;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return true;
+  return Object.hasOwn(parsed, "claudeAiOauth");
+}
+
 function claudeLoginResult(
   home: string | undefined,
   platform: string,
@@ -297,7 +315,8 @@ function claudeLoginResult(
   let present = false;
   if (path !== undefined) {
     try {
-      present = readFile(path) !== undefined;
+      const text = readFile(path);
+      present = text !== undefined && holdsClaudeAiLogin(text);
     } catch {
       present = true; // unreadable is not absent: report it
     }

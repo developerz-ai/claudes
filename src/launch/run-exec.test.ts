@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { launchMcpConfigPath } from "./mcp-config";
 import {
   CLAUDE_INSTALL_HINT,
   CLAUDE_NOT_FOUND_MESSAGE,
   FORWARDED_SIGNALS,
   resolveExecutable,
 } from "./run";
-import { cleanup, fakeWiring, type Harness, harness } from "./run-harness";
+import { cleanup, fakeWiring, type Harness, harness, ROUTER } from "./run-harness";
 
 let h: Harness;
 
@@ -56,7 +57,7 @@ describe("run: claude resolution and exit codes", () => {
     expect(errText()).toContain("could not run");
   });
 
-  test("spawns with --settings first, the user args after, and the stripped env", async () => {
+  test("spawns with --settings first, the MCP config next, the user args after, and the stripped env", async () => {
     const code = await h.drive(["--model", "claude-opus", "-p", "hi"], {
       spawnScript: (child) => child.emit("exit", 0, null),
     });
@@ -66,6 +67,7 @@ describe("run: claude resolution and exit codes", () => {
     expect(h.spawnCalls[0]?.argv).toEqual([
       "--settings",
       expect.stringMatching(/settings\.default\.[0-9a-f]{16}\.json$/),
+      `--mcp-config=${launchMcpConfigPath(h.dir, "default", ROUTER)}`,
       "--model",
       "opus",
       "-p",

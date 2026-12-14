@@ -9,6 +9,7 @@ import {
   buildKeyHelper,
   buildSettings,
   buildStatusLine,
+  CLAUDEAI_CONNECTORS_VAR,
   PARENT_ONLY_TRANSPORT_ENV,
   PINNED_TRANSPORT_ENV,
   shellQuote,
@@ -98,6 +99,7 @@ describe("buildSettings", () => {
         CLAUDE_CODE_SUBAGENT_MODEL: "claude-haiku-4-5",
         CLAUDE_CODE_MAX_CONTEXT_TOKENS: "200000",
         CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1",
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false",
         ANTHROPIC_AUTH_TOKEN: "",
         ANTHROPIC_API_KEY: "",
         CLAUDE_CODE_USE_BEDROCK: "",
@@ -123,6 +125,17 @@ describe("buildSettings", () => {
         BUN_CONFIG_VERBOSE_FETCH: "",
       },
     });
+  });
+
+  test("always switches the claude.ai connectors off, whatever the parent env says", () => {
+    for (const parent of [
+      {},
+      { ENABLE_CLAUDEAI_MCP_SERVERS: "true" },
+      { ENABLE_CLAUDEAI_MCP_SERVERS: "" },
+    ]) {
+      expect(buildSettings(config(), SELF, parent).env[CLAUDEAI_CONNECTORS_VAR]).toBe("false");
+    }
+    expect(CLAUDEAI_CONNECTORS_VAR).toBe("ENABLE_CLAUDEAI_MCP_SERVERS");
   });
 
   test("omits the optional env vars when the config has none", () => {
