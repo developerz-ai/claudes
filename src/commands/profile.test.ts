@@ -86,6 +86,36 @@ describe("runProfile", () => {
     assertNoKeyFragment([...out, ...err].join("\n"), KEY);
   });
 
+  test("models marks each id with how the router bills it, and nothing when unknown", async () => {
+    writeConfig(profileFile(configDir({ HOME: home }), "work"), {
+      version: 1,
+      baseUrl: ROUTER,
+      key: KEY,
+      tiers: { opus: "claude-opus-5-5", sonnet: "claude-opus-5-5", haiku: "free" },
+    });
+    expect(
+      await drive(["models", "work"], async () =>
+        Response.json({
+          data: [
+            { id: "free", billing_class: "free" },
+            { id: "claude-opus-5-5", billing_class: "subscription" },
+            { id: "gpt-6.2-sol", billing_class: "metered" },
+            { id: "provider/next", billing_class: "prepaid" },
+            { id: "provider/plain" },
+          ],
+        }),
+      ),
+    ).toBe(0);
+    expect(out).toEqual([
+      "claude-opus-5-5  sub",
+      "free             free",
+      "gpt-6.2-sol      metered",
+      "provider/next",
+      "provider/plain",
+    ]);
+    assertNoKeyFragment([...out, ...err].join("\n"), KEY);
+  });
+
   test("models refuses a truthy BUN_CONFIG_VERBOSE_FETCH before reading the key or fetching", async () => {
     writeConfig(profileFile(configDir({ HOME: home }), "default"), {
       version: 1,

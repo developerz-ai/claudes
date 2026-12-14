@@ -70,12 +70,21 @@ export async function health(
   return version;
 }
 
+/**
+ * The router's `billing_class`: the cheapest way this key is served the model
+ * right now — `subscription` while a subscription account would take the
+ * request, even when a metered account serves the model too.
+ */
+export const BILLING_CLASSES = ["subscription", "metered", "free"] as const;
+export type BillingClass = (typeof BILLING_CLASSES)[number];
+
 export interface ModelEntry {
   readonly id: string;
   readonly displayName?: string;
   readonly contextTokens?: number;
   readonly maxOutputTokens?: number;
   readonly resolvedModel?: string;
+  readonly billingClass?: BillingClass;
 }
 
 function safeId(value: unknown, key: string): value is string {
@@ -89,6 +98,11 @@ function safeId(value: unknown, key: string): value is string {
 
 function positiveSize(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+/** A class this client knows, else undefined: an unknown one is shown as nothing, never refused. */
+function billingClass(value: unknown): BillingClass | undefined {
+  return BILLING_CLASSES.find((known) => known === value);
 }
 
 function displayLabel(value: unknown, key: string): string | undefined {
@@ -143,6 +157,7 @@ export async function models(
       contextTokens: positiveSize(row.max_input_tokens) ?? positiveSize(row.context_length),
       maxOutputTokens: positiveSize(row.max_tokens) ?? positiveSize(row.max_completion_tokens),
       resolvedModel: safeId(row.resolved_model, key) ? row.resolved_model : undefined,
+      billingClass: billingClass(row.billing_class),
     });
   }
   return [...entries.values()];

@@ -730,6 +730,32 @@ describe("errorName", () => {
   });
 });
 
+test("models keeps a known billing_class and drops an unknown or absent one", async () => {
+  const { fetchImpl } = stubFetch({
+    modelsBody: JSON.stringify({
+      data: [
+        { id: "sub", billing_class: "subscription" },
+        { id: "paid", billing_class: "metered" },
+        { id: "gratis", billing_class: "free" },
+        { id: "future", billing_class: "prepaid" },
+        { id: "cased", billing_class: "Subscription" },
+        { id: "number", billing_class: 1 },
+        { id: "absent" },
+      ],
+    }),
+  });
+  const rows = await models(BASE, KEY, fetchImpl);
+  expect(rows.map((row) => [row.id, row.billingClass])).toEqual([
+    ["sub", "subscription"],
+    ["paid", "metered"],
+    ["gratis", "free"],
+    ["future", undefined],
+    ["cased", undefined],
+    ["number", undefined],
+    ["absent", undefined],
+  ]);
+});
+
 test("models parses both size dialects and withholds hostile catalog fields", async () => {
   const fragment = KEY.slice(-8);
   const { fetchImpl } = stubFetch({
