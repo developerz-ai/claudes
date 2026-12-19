@@ -71,7 +71,7 @@ are `--profile`, `--url`, `--opus`, `--sonnet`, `--haiku` and `--fable`.
 ## Build from source
 
 Prerequisites: Node 22+, npm (bundled with Node), git, and Bun matching
-`.bun-version` in the checkout (currently 1.4.4). Use a writable npm global
+`.bun-version` in the checkout (currently 1.5.0). Use a writable npm global
 prefix and put its executable directory on your `PATH`.
 
 ```sh
