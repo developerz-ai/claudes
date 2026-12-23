@@ -21,7 +21,7 @@
   },
   "overrides": [
     {
-      "includes": [".dz/**"],
+      "includes": [".dz/**", "docs/structure.md"],
       "formatter": {
         "enabled": false
       }
