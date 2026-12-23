@@ -14,13 +14,20 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = fileURLToPath(new URL("../", import.meta.url));
+/** The page that holds the Structure table; the root CLAUDE.md links it. */
+const MAP = "docs/structure.md";
+/**
+ * CLAUDE.md is loaded whole into every agent session, and some readers cut a file at
+ * 16,384 characters, so whatever sits past that is a rule nobody reads.
+ */
+const BRAIN_BUDGET_BYTES = 16_000;
 const HEADER = "| Path | Purpose |";
 const SEPARATOR = "|---|---|";
 
 type Target = { path: string; line: number };
 
 function invalid(line: number, detail: string): never {
-  throw new Error(`CLAUDE.md:${line}: Structure table: ${detail}`);
+  throw new Error(`${MAP}:${line}: Structure table: ${detail}`);
 }
 
 function structureTargets(source: string): Target[] {
@@ -67,10 +74,7 @@ function inventory(root: string, directory: string): string[] {
   });
 }
 
-function checkStructure(
-  root: string,
-  source = readFileSync(join(root, "CLAUDE.md"), "utf8"),
-): Target[] {
+function checkStructure(root: string, source = readFileSync(join(root, MAP), "utf8")): Target[] {
   const targets = structureTargets(source);
   const files = new Set<string>();
   const directories: string[] = [];
@@ -107,13 +111,14 @@ function fixture(run: (root: string) => void): void {
   try {
     mkdirSync(join(root, "src"));
     mkdirSync(join(root, "bin"));
+    mkdirSync(join(root, "docs"));
     run(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
 
-describe("CLAUDE.md Structure targets", () => {
+describe("docs/structure.md Structure targets", () => {
   test("every target exists and every src/bin file has Structure coverage", () => {
     checkStructure(REPO_ROOT);
   });
@@ -131,7 +136,7 @@ describe("CLAUDE.md Structure targets", () => {
     "bin/setup.test.ts",
   ]) {
     test(`removing the real Structure row for ${path} leaves its file unrepresented`, () => {
-      const source = readFileSync(join(REPO_ROOT, "CLAUDE.md"), "utf8");
+      const source = readFileSync(join(REPO_ROOT, MAP), "utf8");
       const target = structureTargets(source).find((entry) => entry.path === path);
       expect(target).toBeDefined();
       const withoutRow = source
@@ -148,7 +153,7 @@ describe("CLAUDE.md Structure targets", () => {
       mkdirSync(join(root, ".github"));
       writeFileSync(join(root, ".github", "ci.yml"), "");
       writeFileSync(
-        join(root, "CLAUDE.md"),
+        join(root, MAP),
         table(
           "| `module.ts` | `missing.ts` and `a | b` and escaped \\| pipes |",
           "| `.github/` | directory |",
@@ -168,12 +173,12 @@ describe("CLAUDE.md Structure targets", () => {
       fixture((root) => {
         const target = join(root, "module.ts");
         writeFileSync(target, "");
-        writeFileSync(join(root, "CLAUDE.md"), table("| `module.ts` | module |"));
+        writeFileSync(join(root, MAP), table("| `module.ts` | module |"));
         expect(() => checkStructure(root)).not.toThrow();
         if (operation === "rename") renameSync(target, join(root, "renamed.ts"));
         else rmSync(target);
         expect(() => checkStructure(root)).toThrow(
-          "CLAUDE.md:5: Structure table: missing or unreadable target `module.ts`",
+          `${MAP}:5: Structure table: missing or unreadable target \`module.ts\``,
         );
       });
     });
@@ -184,9 +189,9 @@ describe("CLAUDE.md Structure targets", () => {
       writeFileSync(join(root, "src", "first.ts"), "");
       writeFileSync(join(root, "src", "second.ts"), "");
       const first = "| `src/first.ts` | first |";
-      writeFileSync(join(root, "CLAUDE.md"), table(first, "| `src/second.ts` | second |"));
+      writeFileSync(join(root, MAP), table(first, "| `src/second.ts` | second |"));
       expect(() => checkStructure(root)).not.toThrow();
-      writeFileSync(join(root, "CLAUDE.md"), table(first));
+      writeFileSync(join(root, MAP), table(first));
       expect(() => checkStructure(root)).toThrow("unrepresented file `src/second.ts`");
     });
   });
@@ -195,7 +200,7 @@ describe("CLAUDE.md Structure targets", () => {
     test(`rejects an unrepresented nested ${directory} file`, () => {
       fixture((root) => {
         writeFileSync(join(root, "module.ts"), "");
-        writeFileSync(join(root, "CLAUDE.md"), table("| `module.ts` | module |"));
+        writeFileSync(join(root, MAP), table("| `module.ts` | module |"));
         expect(() => checkStructure(root)).not.toThrow();
         mkdirSync(join(root, directory, "nested"));
         writeFileSync(join(root, directory, "nested", "new-file"), "");
@@ -213,7 +218,7 @@ describe("CLAUDE.md Structure targets", () => {
         writeFileSync(join(root, "src", "modules", "nested", "module.ts"), "");
         writeFileSync(join(root, "bin", "tool"), "");
         writeFileSync(
-          join(root, "CLAUDE.md"),
+          join(root, MAP),
           table(`| \`src/modules${suffix}\` | modules |`, "| `bin/tool` | tool |"),
         );
         expect(() => checkStructure(root)).not.toThrow();
@@ -230,7 +235,7 @@ describe("CLAUDE.md Structure targets", () => {
     fixture((root) => {
       writeFileSync(join(root, "bin", "check"), "");
       writeFileSync(join(root, "bin", "check.test.ts"), "");
-      writeFileSync(join(root, "CLAUDE.md"), table("| `bin/check` | check |"));
+      writeFileSync(join(root, MAP), table("| `bin/check` | check |"));
       expect(() => checkStructure(root)).toThrow("unrepresented file `bin/check.test.ts`");
     });
   });
@@ -240,7 +245,7 @@ describe("CLAUDE.md Structure targets", () => {
       mkdirSync(join(root, "src", "covered"));
       const original = join(root, "src", "covered", "module.ts");
       writeFileSync(original, "");
-      writeFileSync(join(root, "CLAUDE.md"), table("| `src/covered/` | modules |"));
+      writeFileSync(join(root, MAP), table("| `src/covered/` | modules |"));
       expect(() => checkStructure(root)).not.toThrow();
       renameSync(original, join(root, "src", "moved.ts"));
       expect(() => checkStructure(root)).toThrow("unrepresented file `src/moved.ts`");
@@ -277,7 +282,24 @@ describe("CLAUDE.md Structure targets", () => {
   ];
   for (const [name, source] of malformed) {
     test(`rejects ${name} instead of vacuously passing`, () => {
-      expect(() => structureTargets(source ?? "")).toThrow(/CLAUDE\.md:\d+: Structure table:/);
+      expect(() => structureTargets(source ?? "")).toThrow(
+        /docs\/structure\.md:\d+: Structure table:/,
+      );
     });
   }
+});
+
+describe("CLAUDE.md", () => {
+  const brain = readFileSync(join(REPO_ROOT, "CLAUDE.md"), "utf8");
+
+  test("stays inside the budget every reader loads whole", () => {
+    expect(Buffer.byteLength(brain)).toBeLessThanOrEqual(BRAIN_BUDGET_BYTES);
+  });
+
+  test("links every page its detail moved to, and each page exists", () => {
+    for (const page of [MAP, "docs/cli-behaviour.md", "docs/uninstall-drill.md"]) {
+      expect(brain).toContain(`(${page})`);
+      expect(statSync(join(REPO_ROOT, page)).isFile()).toBe(true);
+    }
+  });
 });

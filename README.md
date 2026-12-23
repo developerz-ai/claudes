@@ -826,7 +826,7 @@ values in them:
 
 A recorded run of the whole lifecycle — the real Claude Code, the packed
 tarball, the local stack, both passes and the matching checksums — is in the
-repository's [`CLAUDE.md`](CLAUDE.md).
+repository's [`docs/uninstall-drill.md`](docs/uninstall-drill.md).
 
 ### The same drill against a local router stack
 

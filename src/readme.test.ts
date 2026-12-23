@@ -33,7 +33,10 @@ import { assertNoKeyFragment } from "./test-support/redact";
 
 const LOGIN_URL = "https://router.invalid";
 const readmeSource = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-const brainSource = readFileSync(new URL("../CLAUDE.md", import.meta.url), "utf8");
+const drillRecordSource = readFileSync(
+  new URL("../docs/uninstall-drill.md", import.meta.url),
+  "utf8",
+);
 /**
  * claudes' own flags: the ones the CLI claims, the ones the top-level help
  * names, and the ones the commands own. The help inventory is part of it: the
@@ -763,7 +766,7 @@ describe("README network-note guard", () => {
  * WHY: the drill proves seven things, and a record that quietly drops one of
  * them is a record that claims more than it shows. Three documents carry the
  * evidence — the README's drill procedure, the README's block of what to paste
- * on the issue, and the brain's record of the run — so all three are checked
+ * on the issue, and docs/uninstall-drill.md's record of the run — so all three are checked
  * here: the procedure and the paste block must name every step, and the
  * record must carry a result per step, with a digest (or the word "absent")
  * in the two checksum-bearing rows.
@@ -786,8 +789,8 @@ const DRILL_STEPS: readonly string[] = [
 /** The steps whose result is a checksum of Claude Code's own settings file. */
 const CHECKSUM_STEPS: readonly string[] = ["1. baseline", "6. checksum"];
 
-/** The heading of the record in the brain. */
-const RECORD_HEADING = "### The recorded dev-box run";
+/** The heading of the record in docs/uninstall-drill.md. */
+const RECORD_HEADING = "## The recorded dev-box run";
 
 /** The issue the drill's results are for; the record has to name it. */
 const DRILL_ISSUE_URL = "https://github.com/developerz-ai/claudes/issues/5";
@@ -1001,24 +1004,24 @@ describe("the uninstall drill record", () => {
     );
   });
 
-  test("the brain's record carries every result, and the checksums with it", () => {
-    assertDrillRecord(section(brainSource, RECORD_HEADING));
+  test("the record carries every result, and the checksums with it", () => {
+    assertDrillRecord(section(drillRecordSource, RECORD_HEADING));
   });
 
   test("rejects a record that drops a step", () => {
-    const record = section(brainSource, RECORD_HEADING);
+    const record = section(drillRecordSource, RECORD_HEADING);
     const dropped = record.replace(/^\|\s*4\. session\s*\|[^\n]*\n/m, "");
     expect(() => assertDrillRecord(dropped)).toThrow("4. session: no row in the record");
   });
 
   test("rejects a record whose result is empty", () => {
-    const record = section(brainSource, RECORD_HEADING);
+    const record = section(drillRecordSource, RECORD_HEADING);
     const emptied = record.replace(/^\|\s*2\. install\s*\|[^\n]*$/m, "| 2. install     |  |");
     expect(() => assertDrillRecord(emptied)).toThrow("2. install: the row carries no result");
   });
 
   test("rejects a checksum row that carries no digest and does not say absent", () => {
-    const record = section(brainSource, RECORD_HEADING);
+    const record = section(drillRecordSource, RECORD_HEADING);
     const blind = record.replace(
       /^\|\s*6\. checksum\s*\|[^\n]*$/m,
       "| 6. checksum     | unchanged |",
@@ -1029,7 +1032,7 @@ describe("the uninstall drill record", () => {
   });
 
   test("rejects a record that does not name the issue it feeds", () => {
-    const record = section(brainSource, RECORD_HEADING);
+    const record = section(drillRecordSource, RECORD_HEADING);
     const unlinked = record.replaceAll(DRILL_ISSUE_URL, "the issue");
     expect(() => assertDrillRecord(unlinked)).toThrow(
       "the record does not name the issue it feeds",
@@ -1044,7 +1047,7 @@ describe("the uninstall drill record", () => {
   });
 
   test("rejects a missing record instead of passing it vacuously", () => {
-    expect(() => section(brainSource, "### No such record")).toThrow(
+    expect(() => section(drillRecordSource, "### No such record")).toThrow(
       'the document has no "### No such record" section',
     );
   });
