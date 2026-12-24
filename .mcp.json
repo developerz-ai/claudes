@@ -6,15 +6,10 @@
       "command": "bunx",
       "args": ["@sentry/mcp-server@0.42.0"]
     },
-    "codegraph": {
+    "ulsp": {
       "type": "stdio",
-      "command": "codegraph",
-      "args": ["serve", "--mcp"],
-      "env": {
-        "DO_NOT_TRACK": "1",
-        "CODEGRAPH_TELEMETRY": "0",
-        "CODEGRAPH_NO_UPDATE_CHECK": "1"
-      }
+      "command": "ulsp",
+      "args": ["serve", "--mcp"]
     }
   }
 }

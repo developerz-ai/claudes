@@ -44,14 +44,10 @@ const INTERNAL_ID = /\b(?:run|rtk|rvo|tsk|PRRT)_[A-Za-z0-9]{12,}\b/;
 
 /**
  * The settings the tracked config may carry: the public tools' own, and
- * nothing else. An allowlist, so a name that would describe one of our
- * services cannot slip in by being added here without a review of this file.
+ * nothing else. None needs one today. An allowlist, so a name that would
+ * describe one of our services cannot slip in without a review of this file.
  */
-const PERMITTED_ENV_KEYS = new Set([
-  "DO_NOT_TRACK",
-  "CODEGRAPH_TELEMETRY",
-  "CODEGRAPH_NO_UPDATE_CHECK",
-]);
+const PERMITTED_ENV_KEYS = new Set<string>();
 
 /**
  * No tracked server may carry a header today. A public server that needs one
