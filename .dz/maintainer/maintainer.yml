@@ -29,6 +29,9 @@ handoff:
 #   - `large_threshold_lines`: a PR above it waits for you (`large_pr` below). Not sized from this repo’s merged history, so this is the default — raise it to what this repo normally merges.
 pr:
   auto_merge: true
+  # The bot merges its own and the dependency bots' pull requests. It reviews everyone else's, and a
+  # person with write access merges those once CI is green and every comment is resolved.
+  auto_merge_scope: own_and_dependency_bots
   wait_for_other_bots: [coderabbit, copilot]
   require_review: true
   large_threshold_lines: 500
