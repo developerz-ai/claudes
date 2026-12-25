@@ -23,6 +23,10 @@ developerz.ai team. This repository is public: every tracked file is a public do
 | what a user is promised                                                | [`README.md`](README.md) (guarded by `src/readme.test.ts` and `src/readme-refusals.test.ts`) |
 | plans                                                                  | [`docs/plans/`](docs/README.md)                                                              |
 
+## Finding code: ulsp
+
+Ask the `ulsp` MCP server before a grep and read loop: `explore` for where something is and how it works, `relations` for who calls it. Before you change a symbol run `impact`, and fix the cause its callers share. Grep stays right for strings, comments and config.
+
 ## Commands
 
 - **setup**: `bin/setup`: `bun install --frozen-lockfile`, skipped when `node_modules` already holds every pin `bun.lock` declares
