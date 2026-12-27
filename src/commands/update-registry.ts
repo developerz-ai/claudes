@@ -17,8 +17,7 @@ const VERSION_PATTERN = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
 const CAUSE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/;
 
 export type LatestVersion =
-  | { readonly ok: true; readonly version: string }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true; readonly version: string } | { readonly ok: false; readonly reason: string };
 
 /**
  * The version npm's `latest` tag points at. The timeout covers the headers and
